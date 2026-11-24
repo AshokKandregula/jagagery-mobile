@@ -1,0 +1,464 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+import '../adaptive.dart';
+import '../api.dart';
+import '../cart.dart';
+import '../theme.dart';
+import 'account.dart';
+import 'confirmation.dart';
+
+class CheckoutScreen extends StatefulWidget {
+  const CheckoutScreen({super.key});
+
+  @override
+  State<CheckoutScreen> createState() => _CheckoutScreenState();
+}
+
+class _CheckoutScreenState extends State<CheckoutScreen> {
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _line = TextEditingController();
+  final _city = TextEditingController();
+  final _pincode = TextEditingController();
+  final _state = TextEditingController(text: 'Andhra Pradesh');
+  final _coupon = TextEditingController();
+  int _stage = 0;
+  String _payment = 'UPI';
+  bool _busy = false;
+  String? _error;
+  Order? _pendingOrder;
+
+  static const _labels = ['Address', 'Payment', 'Review'];
+  static const _payments = {
+    'UPI': 'UPI · Google Pay, PhonePe or any UPI app',
+    'CARD': 'Credit or debit card',
+    'NETBANKING': 'Net banking',
+    'COD': 'Cash on delivery',
+  };
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _name,
+      _phone,
+      _line,
+      _city,
+      _pincode,
+      _state,
+      _coupon,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  bool get _addressComplete =>
+      _name.text.trim().isNotEmpty &&
+      _phone.text.trim().length >= 10 &&
+      _line.text.trim().isNotEmpty &&
+      _city.text.trim().isNotEmpty &&
+      _pincode.text.trim().length == 6 &&
+      _state.text.trim().isNotEmpty;
+
+  Future<void> _signIn() async {
+    final signedIn = await adaptivePush<bool>(context, const AccountScreen());
+    if (signedIn == true && mounted) setState(() {});
+  }
+
+  Future<void> _pay() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final order =
+          _pendingOrder ??
+          await Api.createOrder(
+            items: cart.items.map((item) => item.toOrderLine()).toList(),
+            address: Address(
+              name: _name.text.trim(),
+              phone: _phone.text.trim(),
+              line: _line.text.trim(),
+              city: _city.text.trim(),
+              pincode: _pincode.text.trim(),
+              state: _state.text.trim(),
+            ),
+            coupon: _coupon.text.trim(),
+            paymentMethod: _payment,
+          );
+      _pendingOrder = order;
+      await Api.startPayment(order.id);
+      cart.clear();
+      if (mounted) {
+        await adaptiveReplace<void, void>(
+          context,
+          ConfirmationScreen(orderId: order.id),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = _pendingOrder == null
+              ? error.toString()
+              : 'Order ${_pendingOrder!.code} is safe. ${error.toString()} Retry payment below.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Api.isSignedIn) {
+      return AdaptivePage(
+        title: 'Checkout',
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lock_person_outlined,
+                  size: 52,
+                  color: kJaggery,
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Sign in to continue',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: kInk,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Your OTP keeps this order and its lab certificate linked to you.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: kInkSoft),
+                ),
+                const SizedBox(height: 18),
+                AdaptivePrimaryButton(
+                  label: 'Sign in with OTP',
+                  onPressed: _signIn,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final body = ListView(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      children: [
+        _StageHeader(stage: _stage),
+        const SizedBox(height: 20),
+        if (_error != null)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFE0D4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              _error!,
+              style: const TextStyle(color: Color(0xFF8A3413)),
+            ),
+          ),
+        if (_stage == 0)
+          _addressStage()
+        else if (_stage == 1)
+          _paymentStage(context)
+        else
+          _reviewStage(),
+      ],
+    );
+    final label = _stage < 2
+        ? 'Continue to ${_labels[_stage + 1]}'
+        : _busy
+        ? 'Processing…'
+        : _pendingOrder == null
+        ? 'Pay ₹${grandTotal(cart.items).toStringAsFixed(0)}'
+        : 'Retry payment for ${_pendingOrder!.code}';
+    final canContinue = _stage != 0 || _addressComplete;
+    return AdaptivePage(
+      title: 'Checkout',
+      bottom: Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+        color: Colors.white,
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              if (_stage > 0) ...[
+                if (usesCupertino(context))
+                  CupertinoButton(
+                    onPressed: _busy ? null : () => setState(() => _stage--),
+                    child: const Text('Back'),
+                  )
+                else
+                  TextButton(
+                    onPressed: _busy ? null : () => setState(() => _stage--),
+                    child: const Text('Back'),
+                  ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: AdaptivePrimaryButton(
+                  label: label,
+                  onPressed: _busy || !canContinue
+                      ? null
+                      : _stage < 2
+                      ? () => setState(() => _stage++)
+                      : _pay,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      child: body,
+    );
+  }
+
+  Widget _addressStage() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Where should it go?',
+        style: TextStyle(
+          fontSize: 23,
+          fontWeight: FontWeight.w700,
+          color: kInk,
+        ),
+      ),
+      const SizedBox(height: 14),
+      ...[
+        (_name, 'Full name', TextInputType.name),
+        (_phone, 'Phone', TextInputType.phone),
+        (_line, 'House, street and area', TextInputType.streetAddress),
+        (_city, 'City', TextInputType.text),
+        (_pincode, 'Pincode', TextInputType.number),
+        (_state, 'State', TextInputType.text),
+      ].map(
+        (field) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: AdaptiveField(
+            controller: field.$1,
+            label: field.$2,
+            keyboardType: field.$3,
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _paymentStage(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'How would you like to pay?',
+        style: TextStyle(
+          fontSize: 23,
+          fontWeight: FontWeight.w700,
+          color: kInk,
+        ),
+      ),
+      const SizedBox(height: 12),
+      ..._payments.entries.map(
+        (entry) => GestureDetector(
+          onTap: () => setState(() => _payment = entry.key),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 9),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _payment == entry.key
+                    ? kJaggery
+                    : const Color(0xFFE0D6C8),
+                width: _payment == entry.key ? 2 : 1,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _payment == entry.key
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: kJaggery,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(entry.value, style: const TextStyle(color: kInk)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Payment is confirmed before the bag is cleared.',
+        style: TextStyle(color: kInkSoft, fontSize: 12),
+      ),
+    ],
+  );
+
+  Widget _reviewStage() => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Review your order',
+        style: TextStyle(
+          fontSize: 23,
+          fontWeight: FontWeight.w700,
+          color: kInk,
+        ),
+      ),
+      const SizedBox(height: 12),
+      ...cart.items.map(
+        (item) => Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: kInk,
+                      ),
+                    ),
+                    Text(
+                      item.lotCode == null
+                          ? '${item.packSizeGrams}g · Lot confirmed by the server'
+                          : '${item.packSizeGrams}g · Current allocation ${item.lotCode}',
+                      style: const TextStyle(color: kInkSoft, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                '× ${item.quantity}  ₹${(double.parse(item.price) * item.quantity).toStringAsFixed(0)}',
+                style: const TextStyle(
+                  color: kJaggery,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      AdaptiveField(
+        controller: _coupon,
+        label: 'Coupon (optional)',
+        placeholder: 'Enter code',
+      ),
+      const SizedBox(height: 14),
+      _totalRow('Subtotal', '₹${cart.subtotalValue.toStringAsFixed(0)}'),
+      _totalRow(
+        'Shipping',
+        shippingFor(cart.subtotalValue) == 0
+            ? 'Free'
+            : '₹${shippingFor(cart.subtotalValue).toStringAsFixed(0)}',
+      ),
+      const Divider(),
+      _totalRow(
+        'Estimated total',
+        '₹${grandTotal(cart.items).toStringAsFixed(0)}',
+        bold: true,
+      ),
+      const SizedBox(height: 8),
+      Text(
+        'Deliver to ${_name.text}, ${_line.text}, ${_city.text} ${_pincode.text}',
+        style: const TextStyle(color: kInkSoft, fontSize: 12),
+      ),
+    ],
+  );
+
+  Widget _totalRow(String label, String value, {bool bold = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: bold ? kInk : kInkSoft,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+          ),
+        ),
+        Text(
+          value,
+          style: TextStyle(
+            color: bold ? kInk : kInkSoft,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _StageHeader extends StatelessWidget {
+  const _StageHeader({required this.stage});
+  final int stage;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: List.generate(
+      3,
+      (index) => Expanded(
+        child: Row(
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: index <= stage ? kJaggery : const Color(0xFFE2D8CB),
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Text(
+                  '${index + 1}',
+                  style: TextStyle(
+                    color: index <= stage ? Colors.white : kInkSoft,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _CheckoutScreenState._labels[index],
+                style: TextStyle(
+                  fontSize: 11,
+                  color: index <= stage ? kJaggery : kInkSoft,
+                ),
+              ),
+            ),
+            if (index < 2) const Expanded(child: Divider()),
+          ],
+        ),
+      ),
+    ),
+  );
+}
