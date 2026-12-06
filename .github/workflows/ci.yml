@@ -15,6 +15,10 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Pinned to the version the app is developed and tested with. Unpinned,
+          # CI picked up a newer Flutter whose new deprecation infos fail
+          # `flutter analyze`. Upgrade deliberately, in its own PR.
+          flutter-version: '3.32.8'
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
