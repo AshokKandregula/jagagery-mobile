@@ -237,6 +237,36 @@ class Address {
   };
 }
 
+/// A discount code staff chose to advertise (public `GET /api/offers/`).
+/// Display only: whether it applies, and for how much, is decided by the server
+/// at checkout.
+class Offer {
+  final String code;
+  final int? percentOff;
+  final String? amountOff;
+  final String minSubtotal;
+
+  Offer.fromJson(Map<String, dynamic> j)
+    : code = j['code'] as String,
+      percentOff = j['percent_off'] as int?,
+      amountOff = j['amount_off'] as String?,
+      minSubtotal = (j['min_subtotal'] ?? '0') as String;
+
+  /// "10% off orders over ₹500" / "₹50 off". Amounts arrive as decimal strings
+  /// (₹) and are only formatted here, never used to work out a total.
+  String get label {
+    String rupees(String value) =>
+        '₹${(double.tryParse(value) ?? 0).toStringAsFixed(0)}';
+    final gives = (percentOff ?? 0) > 0
+        ? '$percentOff% off'
+        : amountOff != null
+        ? '${rupees(amountOff!)} off'
+        : 'Discount';
+    final hasMinimum = (double.tryParse(minSubtotal) ?? 0) > 0;
+    return hasMinimum ? '$gives orders over ${rupees(minSubtotal)}' : gives;
+  }
+}
+
 class ApiException implements Exception {
   final String message;
   ApiException(this.message);
@@ -291,6 +321,16 @@ class Api {
       throw ApiException('Product not found (${res.statusCode}).');
     }
     return Product.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Advertised discount codes. Public: no auth header is sent.
+  static Future<List<Offer>> fetchOffers() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/offers/'));
+    if (res.statusCode != 200) {
+      throw ApiException('Offers request failed: ${res.statusCode}');
+    }
+    final data = jsonDecode(res.body) as List;
+    return data.map((o) => Offer.fromJson(o as Map<String, dynamic>)).toList();
   }
 
   // --- Customer auth (phone OTP) --------------------------------------------

@@ -2,13 +2,18 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../adaptive.dart';
+import '../api.dart';
 import '../cart.dart';
+import '../offers.dart';
 import '../theme.dart';
 import 'checkout.dart';
 
 class BagScreen extends StatelessWidget {
-  const BagScreen({super.key, this.embedded = false});
+  const BagScreen({super.key, this.embedded = false, this.offersLoader});
   final bool embedded;
+
+  /// Where the offers panel gets its data; tests pass a fake. Defaults to the API.
+  final Future<List<Offer>> Function()? offersLoader;
 
   @override
   Widget build(BuildContext context) {
@@ -66,6 +71,7 @@ class BagScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
+                  OffersPanel(loader: offersLoader),
                   ...items.map((item) => _BagLine(item: item)),
                   const SizedBox(height: 10),
                   Container(
