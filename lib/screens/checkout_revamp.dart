@@ -183,7 +183,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : _busy
         ? 'Processing…'
         : _pendingOrder == null
-        ? 'Pay ₹${grandTotal(cart.items).toStringAsFixed(0)}'
+        ? 'Pay ₹${formatRupees(grandTotal(cart.items))}'
         : 'Retry payment for ${_pendingOrder!.code}';
     final canContinue = _stage != 0 || _addressComplete;
     return AdaptivePage(
@@ -372,23 +372,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         placeholder: 'Enter code',
       ),
       const SizedBox(height: 14),
-      _totalRow('Subtotal', '₹${cart.subtotalValue.toStringAsFixed(0)}'),
+      _totalRow('Subtotal', '₹${formatRupees(cart.subtotalValue)}'),
       _totalRow(
         'Shipping',
         shippingFor(cart.subtotalValue) == 0
             ? 'Free'
             : '₹${shippingFor(cart.subtotalValue).toStringAsFixed(0)}',
       ),
-      _totalRow(
-        'GST (estimated)',
-        '₹${estimatedTax(cart.items).toStringAsFixed(0)}',
-      ),
+      // Once the order exists (payment failed, retry pending) the server has
+      // fixed the tax and total, so show its figures instead of the estimate.
+      if (_pendingOrder == null)
+        _totalRow(
+          'GST (estimated)',
+          '₹${formatRupees(estimatedTax(cart.items))}',
+        )
+      else
+        _totalRow('GST', '₹${_pendingOrder!.tax}'),
       const Divider(),
-      _totalRow(
-        'Estimated total',
-        '₹${grandTotal(cart.items).toStringAsFixed(0)}',
-        bold: true,
-      ),
+      if (_pendingOrder == null)
+        _totalRow(
+          'Estimated total',
+          '₹${formatRupees(grandTotal(cart.items))}',
+          bold: true,
+        )
+      else
+        _totalRow('Order total', '₹${_pendingOrder!.total}', bold: true),
       const SizedBox(height: 8),
       Text(
         'Deliver to ${_name.text}, ${_line.text}, ${_city.text} ${_pincode.text}',

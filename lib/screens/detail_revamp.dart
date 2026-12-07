@@ -11,8 +11,8 @@ import 'bag.dart';
 /// is added at checkout. [gstRate] is the API's decimal string ("5.00"); the
 /// rate is printed without trailing zeros.
 String gstCaption(String gstRate) {
-  final rate = double.tryParse(gstRate) ?? 0;
-  if (rate <= 0) return 'No GST';
+  final rate = gstRateValue(gstRate);
+  if (rate == 0) return 'No GST';
   final text = rate
       .toStringAsFixed(2)
       .replaceFirst(RegExp(r'0+$'), '')

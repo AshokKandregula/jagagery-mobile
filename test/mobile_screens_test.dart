@@ -172,6 +172,10 @@ void main() {
     expect(gstCaption('0.00'), 'No GST');
     expect(gstCaption('0'), 'No GST');
     expect(gstCaption(''), 'No GST');
+    expect(gstCaption('0.001'), 'No GST');
+    expect(gstCaption('-5'), 'No GST');
+    expect(gstCaption('NaN'), 'No GST');
+    expect(gstCaption('Infinity'), 'No GST');
   });
 
   testWidgets('iOS tabs keep Cupertino navigation on bag and account', (

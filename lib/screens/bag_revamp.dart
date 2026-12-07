@@ -229,17 +229,17 @@ class _BagSummary extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _moneyRow('Subtotal', '₹${subtotal.toStringAsFixed(0)}'),
+            _moneyRow('Subtotal', '₹${formatRupees(subtotal)}'),
             _moneyRow(
               'Shipping',
               shipping == 0 ? 'Free' : '₹${shipping.toStringAsFixed(0)}',
             ),
-            _moneyRow('GST (estimated)', '₹${estimatedTax.toStringAsFixed(0)}'),
+            _moneyRow('GST (estimated)', '₹${formatRupees(estimatedTax)}'),
             const Divider(),
-            _moneyRow('Total', '₹${total.toStringAsFixed(0)}', bold: true),
+            _moneyRow('Total', '₹${formatRupees(total)}', bold: true),
             const SizedBox(height: 10),
             AdaptivePrimaryButton(
-              label: 'Checkout · ₹${total.toStringAsFixed(0)}',
+              label: 'Checkout · ₹${formatRupees(total)}',
               onPressed: () => adaptivePush(context, const CheckoutScreen()),
               icon: Icons.lock_outline,
             ),

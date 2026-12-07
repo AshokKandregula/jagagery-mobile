@@ -53,17 +53,32 @@ int itemCount(List<CartItem> items) => items.fold(0, (n, i) => n + i.quantity);
 double shippingFor(double sub) =>
     (sub >= kFreeShipThreshold || sub == 0) ? 0 : kShippingFlat;
 
+/// A GST rate string as a percentage with 2 decimals. Anything that cannot be a
+/// rate (missing, unreadable, NaN, infinite, negative) counts as 0, so a bad
+/// value can never produce a nonsense preview.
+double gstRateValue(String? rate) {
+  final value = double.tryParse(rate ?? '');
+  if (value == null || !value.isFinite || value < 0) return 0;
+  final hundredths = value * 100;
+  return hundredths.isFinite ? hundredths.round() / 100 : 0;
+}
+
 /// GST preview from the rates remembered on the bag items. It ignores coupons
 /// and is never sent to the API: the server works out the real tax at checkout.
 double estimatedTax(List<CartItem> items) => items.fold(
   0,
   (sum, i) =>
-      sum +
-      double.parse(i.price) *
-          i.quantity *
-          (double.tryParse(i.gstRate ?? '0') ?? 0) /
-          100,
+      sum + double.parse(i.price) * i.quantity * gstRateValue(i.gstRate) / 100,
 );
+
+/// A preview amount for display, rounded to the paisa: whole rupees print
+/// without decimals ("427"), anything else with exactly two ("247.45"), so
+/// the rows of a summary add up to its total.
+String formatRupees(double amount) {
+  final paise = (amount * 100).round();
+  if (paise % 100 == 0) return '${paise ~/ 100}';
+  return (paise / 100).toStringAsFixed(2);
+}
 
 double grandTotal(List<CartItem> items) {
   final sub = subtotal(items);

@@ -11,7 +11,7 @@ import 'package:jagagery_mobile/cart.dart';
 import 'package:jagagery_mobile/screens/checkout.dart';
 import 'package:jagagery_mobile/screens/confirmation.dart';
 
-Product _product() => Product.fromJson({
+Product _product({String price = '180'}) => Product.fromJson({
   'id': 1,
   'name': 'Sugarcane Jaggery',
   'description': '',
@@ -21,7 +21,7 @@ Product _product() => Product.fromJson({
       'id': 1,
       'sku': 'AJ-1',
       'pack_size_grams': 500,
-      'price': '180',
+      'price': price,
       'mrp': '200',
       'form_display': 'Block',
       'is_active': true,
@@ -54,20 +54,19 @@ Map<String, dynamic> _orderJson({String? tax}) => {
   ],
 };
 
-Widget _host(TargetPlatform platform, Widget child) {
-  if (platform == TargetPlatform.iOS) {
-    return CupertinoApp(
-      home: PlatformScope(platform: platform, child: child),
-    );
-  }
-  return MaterialApp(
-    home: PlatformScope(platform: platform, child: child),
-  );
-}
+// The scope sits above the app (not just the home route) so a route pushed
+// after payment still resolves to the platform under test, as it does on a
+// real device through `defaultTargetPlatform`.
+Widget _host(TargetPlatform platform, Widget child) => PlatformScope(
+  platform: platform,
+  child: platform == TargetPlatform.iOS
+      ? CupertinoApp(home: child)
+      : MaterialApp(home: child),
+);
 
-void _useSize(WidgetTester tester, TargetPlatform platform) {
+void _useSize(WidgetTester tester, TargetPlatform platform, {Size? iosSize}) {
   tester.view.physicalSize = platform == TargetPlatform.iOS
-      ? const Size(390, 844)
+      ? iosSize ?? const Size(390, 844)
       : const Size(412, 915);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -81,13 +80,7 @@ Future<void> _pumpConfirmation(
   TargetPlatform platform,
   Map<String, dynamic> order,
 ) async {
-  final client = MockClient(
-    (request) async => http.Response(
-      jsonEncode(order),
-      200,
-      headers: {'content-type': 'application/json; charset=utf-8'},
-    ),
-  );
+  final client = MockClient((request) async => _json(order, 200));
   await http.runWithClient(() async {
     await tester.pumpWidget(
       _host(platform, const ConfirmationScreen(orderId: 7)),
@@ -95,6 +88,38 @@ Future<void> _pumpConfirmation(
     await tester.pumpAndSettle();
   }, () => client);
 }
+
+/// Signs in with a throwaway token, fills the address and walks the checkout
+/// to its review stage.
+Future<void> _goToReview(WidgetTester tester, TargetPlatform platform) async {
+  Api.authToken = 'test-token';
+  await tester.pumpWidget(_host(platform, const CheckoutScreen()));
+
+  final fields = find.byType(
+    platform == TargetPlatform.iOS ? CupertinoTextField : TextField,
+  );
+  await tester.enterText(fields.at(0), 'Lakshmi');
+  await tester.enterText(fields.at(1), '9876543210');
+  await tester.enterText(fields.at(2), '1 Mill Road');
+  await tester.enterText(fields.at(3), 'Anakapalli');
+  await tester.enterText(fields.at(4), '531001');
+  await tester.pump();
+  await tester.tap(find.text('Continue to Payment'));
+  await tester.pump();
+  await tester.tap(find.text('Continue to Review'));
+  await tester.pump();
+}
+
+http.Response _json(Object body, int status) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+// The test font draws every glyph as a 17px square on iOS, so a seven-character
+// amount next to "Estimated total" needs more than a 390pt screen there. Rows
+// with paise are checked on the 430pt iPhone size instead.
+const _wideIos = Size(430, 932);
 
 void main() {
   setUp(() {
@@ -109,28 +134,13 @@ void main() {
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets(
-      '${platform.name} checkout review shows the GST estimate and pays it',
+      '${platform.name} checkout review shows the GST estimate in the totals and Pay label',
       (tester) async {
         _useSize(tester, platform);
-        Api.authToken = 'test-token';
         final p = _product();
         cart.addVariant(p, p.variants.first, quantity: 2);
 
-        await tester.pumpWidget(_host(platform, const CheckoutScreen()));
-
-        final fields = find.byType(
-          platform == TargetPlatform.iOS ? CupertinoTextField : TextField,
-        );
-        await tester.enterText(fields.at(0), 'Lakshmi');
-        await tester.enterText(fields.at(1), '9876543210');
-        await tester.enterText(fields.at(2), '1 Mill Road');
-        await tester.enterText(fields.at(3), 'Anakapalli');
-        await tester.enterText(fields.at(4), '531001');
-        await tester.pump();
-        await tester.tap(find.text('Continue to Payment'));
-        await tester.pump();
-        await tester.tap(find.text('Continue to Review'));
-        await tester.pump();
+        await _goToReview(tester, platform);
 
         // 360 subtotal + 49 shipping + 18 GST = 427.
         expect(find.text('GST (estimated)'), findsOneWidget);
@@ -143,6 +153,118 @@ void main() {
         final totalY = tester.getTopLeft(find.text('Estimated total')).dy;
         expect(gstY, greaterThan(shippingY));
         expect(gstY, lessThan(totalY));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '${platform.name} checkout review shows paise when the estimate has them',
+      (tester) async {
+        _useSize(tester, platform, iosSize: _wideIos);
+        final p = _product(price: '189');
+        cart.addVariant(p, p.variants.first);
+
+        await _goToReview(tester, platform);
+
+        // 189 subtotal + 49 shipping + 9.45 GST = 247.45.
+        expect(find.text('₹189'), findsOneWidget);
+        expect(find.text('₹9.45'), findsOneWidget);
+        expect(find.text('₹247.45'), findsOneWidget);
+        expect(find.text('Pay ₹247.45'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '${platform.name} review shows the server GST and total after a failed payment',
+      (tester) async {
+        _useSize(tester, platform);
+        final p = _product();
+        cart.addVariant(p, p.variants.first, quantity: 2);
+        final client = MockClient((request) async {
+          if (request.url.path == '/api/orders/') {
+            return _json({
+              ..._orderJson(tax: '17.10'),
+              'status': 'PENDING',
+              'total': '400.50',
+            }, 201);
+          }
+          return _json({'detail': 'Payment could not start.'}, 400);
+        });
+
+        await http.runWithClient(() async {
+          await _goToReview(tester, platform);
+          await tester.tap(find.text('Pay ₹427'));
+          await tester.pumpAndSettle();
+        }, () => client);
+
+        // The order exists now, so the review shows what the server charged.
+        expect(find.text('Retry payment for VAJ-24125'), findsOneWidget);
+        expect(find.text('GST'), findsOneWidget);
+        expect(find.text('GST (estimated)'), findsNothing);
+        expect(find.text('₹17.10'), findsOneWidget);
+        expect(find.text('₹400.50'), findsOneWidget);
+        expect(find.text('₹18'), findsNothing);
+        expect(find.text('₹427'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '${platform.name} Pay sends only items, address, coupon and payment method',
+      (tester) async {
+        _useSize(tester, platform, iosSize: _wideIos);
+        final p = _product(price: '189');
+        cart.addVariant(p, p.variants.first, quantity: 2);
+        final orderBodies = <Object?>[];
+        final client = MockClient((request) async {
+          final path = request.url.path;
+          if (request.method == 'POST' && path == '/api/orders/') {
+            orderBodies.add(jsonDecode(request.body));
+            return _json(_orderJson(tax: '18.00'), 201);
+          }
+          if (path == '/api/payments/') {
+            return _json({'id': 3, 'provider': 'UPI'}, 201);
+          }
+          if (path == '/api/payments/3/confirm/') return _json({}, 200);
+          return _json(_orderJson(tax: '18.00'), 200);
+        });
+
+        await http.runWithClient(() async {
+          await _goToReview(tester, platform);
+          await tester.enterText(
+            find
+                .byType(
+                  platform == TargetPlatform.iOS
+                      ? CupertinoTextField
+                      : TextField,
+                )
+                .last,
+            'WELCOME',
+          );
+          await tester.tap(find.textContaining('Pay ₹'));
+          await tester.pumpAndSettle();
+        }, () => client);
+
+        // Exactly the pre-GST payload: no tax, rate, price or total goes out.
+        expect(orderBodies, [
+          {
+            'items': [
+              {'variant': 1, 'quantity': 2},
+            ],
+            'address': {
+              'name': 'Lakshmi',
+              'phone': '9876543210',
+              'line': '1 Mill Road',
+              'city': 'Anakapalli',
+              'pincode': '531001',
+              'state': 'Andhra Pradesh',
+            },
+            'coupon': 'WELCOME',
+            'payment_method': 'UPI',
+          },
+        ]);
+        expect(find.text('Order confirmed'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

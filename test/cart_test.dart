@@ -98,6 +98,52 @@ void main() {
       expect(estimatedTax([_item(price: '180', gstRate: 'n/a')]), 0);
     });
 
+    test('formatRupees hides paise only when there are none', () {
+      expect(formatRupees(427), '427');
+      expect(formatRupees(247.45), '247.45');
+      expect(formatRupees(9.5), '9.50');
+      expect(formatRupees(0.005), '0.01');
+      expect(formatRupees(0.004), '0');
+      expect(formatRupees(0), '0');
+      expect(formatRupees(-0.001), '0');
+      // 189 + 49 + 9.45 carries binary noise; it must still print to the paisa.
+      expect(formatRupees(189 + 49 + 9.45), '247.45');
+    });
+
+    test('gstRateValue reads a rate and rounds it to 2 decimals', () {
+      expect(gstRateValue('5.00'), 5);
+      expect(gstRateValue('2.5'), 2.5);
+      expect(gstRateValue('12.345'), 12.35);
+      expect(gstRateValue('0.001'), 0);
+    });
+
+    test(
+      'gstRateValue treats missing, unreadable or impossible rates as 0',
+      () {
+        expect(gstRateValue(null), 0);
+        expect(gstRateValue(''), 0);
+        expect(gstRateValue('n/a'), 0);
+        expect(gstRateValue('NaN'), 0);
+        expect(gstRateValue('Infinity'), 0);
+        expect(gstRateValue('-Infinity'), 0);
+        expect(gstRateValue('1e400'), 0);
+        expect(gstRateValue('-5'), 0);
+      },
+    );
+
+    test('estimatedTax ignores impossible rates', () {
+      for (final rate in ['NaN', 'Infinity', '-5', '0.001']) {
+        expect(estimatedTax([_item(price: '180', gstRate: rate)]), 0);
+      }
+    });
+
+    test('estimatedTax keeps the paise', () {
+      expect(
+        estimatedTax([_item(price: '189', gstRate: '5.00')]),
+        closeTo(9.45, 1e-9),
+      );
+    });
+
     test('estimatedTax of an empty bag is 0', () {
       expect(estimatedTax([]), 0);
     });

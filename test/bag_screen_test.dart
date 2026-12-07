@@ -4,7 +4,7 @@ import 'package:jagagery_mobile/api.dart';
 import 'package:jagagery_mobile/cart.dart';
 import 'package:jagagery_mobile/screens/bag.dart';
 
-Product _product({String? gstRate}) => Product.fromJson({
+Product _product({String? gstRate, String price = '180'}) => Product.fromJson({
   'id': 1,
   'name': 'Sugarcane Jaggery',
   'description': '',
@@ -14,7 +14,7 @@ Product _product({String? gstRate}) => Product.fromJson({
       'id': 1,
       'sku': 'AJ-1',
       'pack_size_grams': 500,
-      'price': '180',
+      'price': price,
       'mrp': '200',
       'form_display': 'Block',
       'is_active': true,
@@ -91,6 +91,22 @@ void main() {
     expect(find.text('GST (estimated)'), findsOneWidget);
     expect(find.text('₹0'), findsOneWidget);
     expect(find.text('₹229'), findsOneWidget);
+  });
+
+  testWidgets('shows paise when the GST estimate is not a whole rupee', (
+    tester,
+  ) async {
+    final p = _product(gstRate: '5.00', price: '189');
+    cart.addVariant(p, p.variants.first);
+
+    await tester.pumpWidget(const MaterialApp(home: BagScreen()));
+
+    // 189 subtotal + 49 shipping + 9.45 GST = 247.45: rows add up to the total.
+    expect(find.text('₹189'), findsOneWidget);
+    expect(find.text('₹49'), findsOneWidget);
+    expect(find.text('₹9.45'), findsOneWidget);
+    expect(find.text('₹247.45'), findsOneWidget);
+    expect(find.text('Checkout · ₹247.45'), findsOneWidget);
   });
 
   testWidgets('the empty bag has no GST row', (tester) async {
