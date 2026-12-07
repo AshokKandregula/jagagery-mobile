@@ -2,10 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:jagagery_mobile/api.dart';
 import 'package:jagagery_mobile/cart.dart';
 
-Product _product() => Product.fromJson({
+Product _product({String? gstRate}) => Product.fromJson({
   'id': 1,
   'name': 'Sugarcane Jaggery',
   'description': '',
+  if (gstRate != null) 'gst_rate': gstRate,
   'variants': [
     {
       'id': 1,
@@ -34,16 +35,21 @@ Product _product() => Product.fromJson({
   ],
 });
 
-CartItem _item({String price = '180', int quantity = 1, int variantId = 1}) =>
-    CartItem(
-      variantId: variantId,
-      name: 'J',
-      sku: null,
-      price: price,
-      packSizeGrams: 500,
-      formDisplay: 'Block',
-      quantity: quantity,
-    );
+CartItem _item({
+  String price = '180',
+  int quantity = 1,
+  int variantId = 1,
+  String? gstRate,
+}) => CartItem(
+  variantId: variantId,
+  name: 'J',
+  sku: null,
+  price: price,
+  packSizeGrams: 500,
+  formDisplay: 'Block',
+  quantity: quantity,
+  gstRate: gstRate,
+);
 
 void main() {
   group('cart math', () {
@@ -75,6 +81,36 @@ void main() {
       expect(grandTotal([_item(price: '300')]), 349);
       expect(grandTotal([_item(price: '800')]), 800);
     });
+
+    test('estimatedTax sums price × quantity × rate ÷ 100 across rates', () {
+      expect(
+        estimatedTax([
+          _item(price: '180', quantity: 2, gstRate: '5.00'),
+          _item(price: '90', variantId: 2, gstRate: '12'),
+          _item(price: '100', variantId: 3, gstRate: '0.00'),
+        ]),
+        closeTo(18 + 10.8, 1e-9),
+      );
+    });
+
+    test('estimatedTax treats a missing or unreadable rate as 0', () {
+      expect(estimatedTax([_item(price: '180', quantity: 2)]), 0);
+      expect(estimatedTax([_item(price: '180', gstRate: 'n/a')]), 0);
+    });
+
+    test('estimatedTax of an empty bag is 0', () {
+      expect(estimatedTax([]), 0);
+    });
+
+    test('grandTotal includes the estimated tax', () {
+      // 360 + 49 shipping + 18 GST.
+      expect(
+        grandTotal([_item(price: '180', quantity: 2, gstRate: '5.00')]),
+        427,
+      );
+      // Free shipping is still decided on the pre-tax subtotal.
+      expect(grandTotal([_item(price: '790', gstRate: '5')]), 790 + 49 + 39.5);
+    });
   });
 
   group('CartModel', () {
@@ -98,36 +134,61 @@ void main() {
       expect(cart.items.single.quantity, 20);
     });
 
-    test('re-adding a variant refreshes price, lot, and availability metadata', () {
-      final initial = _product();
-      cart.addVariant(initial, initial.variants[0], quantity: 4);
-      final refreshed = Product.fromJson({
-        'id': 1,
-        'name': 'Fresh Sugarcane Jaggery',
-        'description': '',
-        'variants': [
-          {
-            'id': 1,
-            'sku': 'AJ-1',
-            'pack_size_grams': 500,
-            'price': '190',
-            'mrp': '210',
-            'form_display': 'Block',
-            'is_active': true,
-            'is_available': true,
-            'available_quantity': 3,
-            'current_lot': {'code': 'LOT-NEW'},
-          },
-        ],
-      });
+    test(
+      're-adding a variant refreshes price, lot, and availability metadata',
+      () {
+        final initial = _product();
+        cart.addVariant(initial, initial.variants[0], quantity: 4);
+        final refreshed = Product.fromJson({
+          'id': 1,
+          'name': 'Fresh Sugarcane Jaggery',
+          'description': '',
+          'variants': [
+            {
+              'id': 1,
+              'sku': 'AJ-1',
+              'pack_size_grams': 500,
+              'price': '190',
+              'mrp': '210',
+              'form_display': 'Block',
+              'is_active': true,
+              'is_available': true,
+              'available_quantity': 3,
+              'current_lot': {'code': 'LOT-NEW'},
+            },
+          ],
+        });
 
-      cart.addVariant(refreshed, refreshed.variants[0]);
+        cart.addVariant(refreshed, refreshed.variants[0]);
 
-      expect(cart.items.single.name, 'Fresh Sugarcane Jaggery');
-      expect(cart.items.single.price, '190');
-      expect(cart.items.single.lotCode, 'LOT-NEW');
-      expect(cart.items.single.availableQuantity, 3);
-      expect(cart.items.single.quantity, 3);
+        expect(cart.items.single.name, 'Fresh Sugarcane Jaggery');
+        expect(cart.items.single.price, '190');
+        expect(cart.items.single.lotCode, 'LOT-NEW');
+        expect(cart.items.single.availableQuantity, 3);
+        expect(cart.items.single.quantity, 3);
+      },
+    );
+
+    test('addVariant stores the product GST rate on the bag item', () {
+      final p = _product(gstRate: '5.00');
+      cart.addVariant(p, p.variants[0]);
+      expect(cart.items.single.gstRate, '5.00');
+    });
+
+    test('re-adding a variant keeps the bag item on the current GST rate', () {
+      final before = _product(gstRate: '5.00');
+      cart.addVariant(before, before.variants[0]);
+      final after = _product(gstRate: '12.00');
+      cart.addVariant(after, after.variants[0]);
+      expect(cart.items.single.gstRate, '12.00');
+      expect(cart.items.single.quantity, 2);
+    });
+
+    test('a product without a rate is stored as rate 0', () {
+      final p = _product();
+      cart.addVariant(p, p.variants[0]);
+      expect(cart.items.single.gstRate, '0');
+      expect(estimatedTax(cart.items), 0);
     });
 
     test('setQuantity to 0 removes the line', () {

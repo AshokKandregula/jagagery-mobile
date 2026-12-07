@@ -379,6 +379,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             ? 'Free'
             : '₹${shippingFor(cart.subtotalValue).toStringAsFixed(0)}',
       ),
+      _totalRow(
+        'GST (estimated)',
+        '₹${estimatedTax(cart.items).toStringAsFixed(0)}',
+      ),
       const Divider(),
       _totalRow(
         'Estimated total',

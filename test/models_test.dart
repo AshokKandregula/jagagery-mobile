@@ -62,6 +62,40 @@ void main() {
     expect(order.total, '549.00');
   });
 
+  Map<String, dynamic> orderJson() => {
+    'id': 7,
+    'code': 'VAJ-24125',
+    'status': 'PENDING',
+    'subtotal': '360.00',
+    'discount': '0.00',
+    'shipping': '49.00',
+    'total': '427.00',
+    'items': <Map<String, dynamic>>[],
+  };
+
+  test('Product reads gst_rate from the API', () {
+    final product = Product.fromJson({
+      'id': 1,
+      'name': 'Jaggery',
+      'gst_rate': '5.00',
+    });
+    expect(product.gstRate, '5.00');
+  });
+
+  test('Product without gst_rate (older backend) defaults to rate 0', () {
+    final product = Product.fromJson({'id': 1, 'name': 'Jaggery'});
+    expect(product.gstRate, '0');
+  });
+
+  test('Order reads tax from the API', () {
+    final order = Order.fromJson({...orderJson(), 'tax': '18.00'});
+    expect(order.tax, '18.00');
+  });
+
+  test('Order without tax (older backend) defaults to 0.00', () {
+    expect(Order.fromJson(orderJson()).tax, '0.00');
+  });
+
   test('Tracking handles a null shipment gracefully', () {
     final t = Tracking.fromJson({
       'order': 'VAJ-24125',

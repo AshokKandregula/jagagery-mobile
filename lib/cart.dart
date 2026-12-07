@@ -15,6 +15,10 @@ class CartItem {
   final String formDisplay;
   final String? lotCode;
   final int? availableQuantity;
+
+  /// The product's GST percentage when the item was added (the API's decimal
+  /// string). Null means unknown and counts as 0 in [estimatedTax].
+  final String? gstRate;
   int quantity;
 
   CartItem({
@@ -26,6 +30,7 @@ class CartItem {
     required this.formDisplay,
     this.lotCode,
     this.availableQuantity,
+    this.gstRate,
     this.quantity = 1,
   });
 
@@ -48,9 +53,21 @@ int itemCount(List<CartItem> items) => items.fold(0, (n, i) => n + i.quantity);
 double shippingFor(double sub) =>
     (sub >= kFreeShipThreshold || sub == 0) ? 0 : kShippingFlat;
 
+/// GST preview from the rates remembered on the bag items. It ignores coupons
+/// and is never sent to the API: the server works out the real tax at checkout.
+double estimatedTax(List<CartItem> items) => items.fold(
+  0,
+  (sum, i) =>
+      sum +
+      double.parse(i.price) *
+          i.quantity *
+          (double.tryParse(i.gstRate ?? '0') ?? 0) /
+          100,
+);
+
 double grandTotal(List<CartItem> items) {
   final sub = subtotal(items);
-  return sub + shippingFor(sub);
+  return sub + shippingFor(sub) + estimatedTax(items);
 }
 
 /// The bag. A [ChangeNotifier] so screens rebuild via [ListenableBuilder] when it changes.
@@ -76,6 +93,7 @@ class CartModel extends ChangeNotifier {
         formDisplay: v.formDisplay,
         lotCode: v.currentLot?.code,
         availableQuantity: v.availableQuantity,
+        gstRate: product.gstRate,
         quantity: math.min(existing.quantity + quantity, v.availableQuantity),
       );
     } else {
@@ -89,6 +107,7 @@ class CartModel extends ChangeNotifier {
           formDisplay: v.formDisplay,
           lotCode: v.currentLot?.code,
           availableQuantity: v.availableQuantity,
+          gstRate: product.gstRate,
           quantity: math.min(quantity, v.availableQuantity),
         ),
       );

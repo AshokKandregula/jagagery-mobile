@@ -55,6 +55,10 @@ class Product {
   final String rating;
   final int reviewCount;
   final bool isAvailable;
+
+  /// GST percentage as the API's decimal string (e.g. `"5.00"`). An older
+  /// backend does not send it; that reads as `'0'`.
+  final String gstRate;
   final List<String> useCases;
   final Map<String, dynamic> nutrition;
   final CurrentLot? currentLot;
@@ -68,6 +72,7 @@ class Product {
       rating = (j['rating'] ?? '0.0') as String,
       reviewCount = (j['review_count'] ?? 0) as int,
       isAvailable = (j['is_available'] ?? false) == true,
+      gstRate = (j['gst_rate'] ?? '0') as String,
       useCases = ((j['use_cases'] ?? []) as List).cast<String>(),
       nutrition = ((j['nutrition'] ?? {}) as Map).cast<String, dynamic>(),
       currentLot = j['current_lot'] == null
@@ -120,6 +125,10 @@ class Order {
   final String subtotal;
   final String discount;
   final String shipping;
+
+  /// GST the server charged on this order; `'0.00'` when the field is absent
+  /// (orders from an older backend).
+  final String tax;
   final String total;
   final List<OrderItem> items;
   final String reservedKg;
@@ -132,6 +141,7 @@ class Order {
       subtotal = j['subtotal'] as String,
       discount = j['discount'] as String,
       shipping = j['shipping'] as String,
+      tax = (j['tax'] ?? '0.00') as String,
       total = j['total'] as String,
       reservedKg = (j['reserved_kg'] ?? '0.00') as String,
       items = ((j['items'] ?? []) as List)
