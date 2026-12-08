@@ -96,7 +96,11 @@ class BagScreen extends StatelessWidget {
                 ],
               ),
             ),
-            _BagSummary(subtotal: sub, shipping: shippingFor(sub)),
+            _BagSummary(
+              subtotal: sub,
+              shipping: shippingFor(sub),
+              estimatedTax: estimatedTax(items),
+            ),
           ],
         );
       },
@@ -196,13 +200,18 @@ class _BagLine extends StatelessWidget {
 }
 
 class _BagSummary extends StatelessWidget {
-  const _BagSummary({required this.subtotal, required this.shipping});
+  const _BagSummary({
+    required this.subtotal,
+    required this.shipping,
+    required this.estimatedTax,
+  });
   final double subtotal;
   final double shipping;
+  final double estimatedTax;
 
   @override
   Widget build(BuildContext context) {
-    final total = subtotal + shipping;
+    final total = subtotal + shipping + estimatedTax;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
       decoration: const BoxDecoration(
@@ -220,16 +229,17 @@ class _BagSummary extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            _moneyRow('Subtotal', '₹${subtotal.toStringAsFixed(0)}'),
+            _moneyRow('Subtotal', '₹${formatRupees(subtotal)}'),
             _moneyRow(
               'Shipping',
               shipping == 0 ? 'Free' : '₹${shipping.toStringAsFixed(0)}',
             ),
+            _moneyRow('GST (estimated)', '₹${formatRupees(estimatedTax)}'),
             const Divider(),
-            _moneyRow('Total', '₹${total.toStringAsFixed(0)}', bold: true),
+            _moneyRow('Total', '₹${formatRupees(total)}', bold: true),
             const SizedBox(height: 10),
             AdaptivePrimaryButton(
-              label: 'Checkout · ₹${total.toStringAsFixed(0)}',
+              label: 'Checkout · ₹${formatRupees(total)}',
               onPressed: () => adaptivePush(context, const CheckoutScreen()),
               icon: Icons.lock_outline,
             ),

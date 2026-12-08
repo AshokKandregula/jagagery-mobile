@@ -156,6 +156,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                 _row('Subtotal', '₹${order.subtotal}'),
                 _row('Discount', '−₹${order.discount}'),
                 _row('Shipping', '₹${order.shipping}'),
+                _row('GST', '₹${order.tax}'),
                 _row('Total paid', '₹${order.total}', bold: true),
               ],
             ),
