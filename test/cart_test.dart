@@ -144,6 +144,39 @@ void main() {
       );
     });
 
+    test('estimatedTax rounds each line half-up to the paisa', () {
+      // 14.50 × 3 × 5% = 2.175 → 2.18, as the server charges.
+      expect(
+        estimatedTax([_item(price: '14.50', quantity: 3, gstRate: '5')]),
+        2.18,
+      );
+      // 10.10 × 5% = 0.505 → 0.51.
+      expect(estimatedTax([_item(price: '10.10', gstRate: '5.00')]), 0.51);
+      // 0.50 × 5% = 0.025 → 0.03.
+      expect(estimatedTax([_item(price: '0.50', gstRate: '5.00')]), 0.03);
+    });
+
+    test('estimatedTax sums the per-line rounded values', () {
+      // 2.18 + 0.51 + 0.03; rounding the unrounded sum (2.705) would not
+      // match the server's per-line figures in general.
+      expect(
+        estimatedTax([
+          _item(price: '14.50', quantity: 3, gstRate: '5'),
+          _item(price: '10.10', variantId: 2, gstRate: '5'),
+          _item(price: '0.50', variantId: 3, gstRate: '5'),
+        ]),
+        2.72,
+      );
+      // Two lines of 0.50 at 5% are 0.03 each, not round(0.05) together.
+      expect(
+        estimatedTax([
+          _item(price: '0.50', gstRate: '5'),
+          _item(price: '0.50', variantId: 2, gstRate: '5'),
+        ]),
+        0.06,
+      );
+    });
+
     test('estimatedTax of an empty bag is 0', () {
       expect(estimatedTax([]), 0);
     });

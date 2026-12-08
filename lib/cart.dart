@@ -65,11 +65,19 @@ double gstRateValue(String? rate) {
 
 /// GST preview from the rates remembered on the bag items. It ignores coupons
 /// and is never sent to the API: the server works out the real tax at checkout.
-double estimatedTax(List<CartItem> items) => items.fold(
-  0,
-  (sum, i) =>
-      sum + double.parse(i.price) * i.quantity * gstRateValue(i.gstRate) / 100,
-);
+///
+/// Worked out in whole paise, each line rounded half-up before summing, the
+/// way the server rounds each order line — so the preview matches it to the
+/// paisa instead of drifting on values like 2.175.
+double estimatedTax(List<CartItem> items) {
+  var paise = 0;
+  for (final item in items) {
+    final pricePaise = (double.parse(item.price) * 100).round();
+    final rateHundredths = (gstRateValue(item.gstRate) * 100).round();
+    paise += (pricePaise * item.quantity * rateHundredths + 5000) ~/ 10000;
+  }
+  return paise / 100;
+}
 
 /// A preview amount for display, rounded to the paisa: whole rupees print
 /// without decimals ("427"), anything else with exactly two ("247.45"), so

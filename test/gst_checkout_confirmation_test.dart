@@ -121,6 +121,26 @@ http.Response _json(Object body, int status) => http.Response(
 // with paise are checked on the 430pt iPhone size instead.
 const _wideIos = Size(430, 932);
 
+/// Walks to the review, taps Pay, and lets the order be created with the
+/// given server [figures] while the payment call fails: the retry state.
+Future<void> _failPayment(
+  WidgetTester tester,
+  TargetPlatform platform,
+  Map<String, String> figures,
+) async {
+  final client = MockClient((request) async {
+    if (request.url.path == '/api/orders/') {
+      return _json({..._orderJson(), 'status': 'PENDING', ...figures}, 201);
+    }
+    return _json({'detail': 'Payment could not start.'}, 400);
+  });
+  await http.runWithClient(() async {
+    await _goToReview(tester, platform);
+    await tester.tap(find.text('Pay ₹427'));
+    await tester.pumpAndSettle();
+  }, () => client);
+}
+
 void main() {
   setUp(() {
     cart.clear();
@@ -176,36 +196,78 @@ void main() {
     );
 
     testWidgets(
-      '${platform.name} review shows the server GST and total after a failed payment',
+      '${platform.name} review shows only the server figures after a failed payment',
       (tester) async {
         _useSize(tester, platform);
         final p = _product();
         cart.addVariant(p, p.variants.first, quantity: 2);
-        final client = MockClient((request) async {
-          if (request.url.path == '/api/orders/') {
-            return _json({
-              ..._orderJson(tax: '17.10'),
-              'status': 'PENDING',
-              'total': '400.50',
-            }, 201);
-          }
-          return _json({'detail': 'Payment could not start.'}, 400);
+
+        await _failPayment(tester, platform, {
+          'subtotal': '360.00',
+          'discount': '36.00',
+          'shipping': '49.00',
+          'tax': '16.20',
+          'total': '389.20',
         });
 
-        await http.runWithClient(() async {
-          await _goToReview(tester, platform);
-          await tester.tap(find.text('Pay ₹427'));
-          await tester.pumpAndSettle();
-        }, () => client);
-
-        // The order exists now, so the review shows what the server charged.
+        // The order exists now, so every row is what the server charged and
+        // the rows add up: 360 − 36 + 49 + 16.20 = 389.20.
         expect(find.text('Retry payment for VAJ-24125'), findsOneWidget);
+        expect(find.text('₹360'), findsOneWidget);
+        expect(find.text('Discount'), findsOneWidget);
+        expect(find.text('−₹36'), findsOneWidget);
+        expect(find.text('₹49'), findsOneWidget);
         expect(find.text('GST'), findsOneWidget);
+        expect(find.text('₹16.20'), findsOneWidget);
+        expect(find.text('Order total'), findsOneWidget);
+        expect(find.text('₹389.20'), findsOneWidget);
         expect(find.text('GST (estimated)'), findsNothing);
-        expect(find.text('₹17.10'), findsOneWidget);
-        expect(find.text('₹400.50'), findsOneWidget);
+        expect(find.text('Estimated total'), findsNothing);
         expect(find.text('₹18'), findsNothing);
         expect(find.text('₹427'), findsNothing);
+
+        final labels = [
+          'Subtotal',
+          'Discount',
+          'Shipping',
+          'GST',
+          'Order total',
+        ];
+        final ys = [
+          for (final label in labels) tester.getTopLeft(find.text(label)).dy,
+        ];
+        expect(ys, orderedEquals([...ys]..sort()));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '${platform.name} retry review has no Discount row without a discount and prints whole rupees plainly',
+      (tester) async {
+        _useSize(tester, platform);
+        final p = _product();
+        cart.addVariant(p, p.variants.first, quantity: 2);
+
+        // Shipping differs from the bag preview (₹49) to show the row is the
+        // server's, not the bag's.
+        await _failPayment(tester, platform, {
+          'subtotal': '360.00',
+          'discount': '0.00',
+          'shipping': '0.00',
+          'tax': '18.00',
+          'total': '378.00',
+        });
+
+        expect(find.text('Retry payment for VAJ-24125'), findsOneWidget);
+        expect(find.text('Discount'), findsNothing);
+        expect(find.text('₹360'), findsOneWidget);
+        expect(find.text('Free'), findsOneWidget);
+        expect(find.text('₹49'), findsNothing);
+        expect(find.text('GST'), findsOneWidget);
+        expect(find.text('₹18'), findsOneWidget);
+        expect(find.text('₹18.00'), findsNothing);
+        expect(find.text('₹378'), findsOneWidget);
+        expect(find.text('GST (estimated)'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

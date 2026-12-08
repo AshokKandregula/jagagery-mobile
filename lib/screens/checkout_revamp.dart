@@ -372,31 +372,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         placeholder: 'Enter code',
       ),
       const SizedBox(height: 14),
-      _totalRow('Subtotal', '₹${formatRupees(cart.subtotalValue)}'),
-      _totalRow(
-        'Shipping',
-        shippingFor(cart.subtotalValue) == 0
-            ? 'Free'
-            : '₹${shippingFor(cart.subtotalValue).toStringAsFixed(0)}',
-      ),
       // Once the order exists (payment failed, retry pending) the server has
-      // fixed the tax and total, so show its figures instead of the estimate.
-      if (_pendingOrder == null)
+      // fixed every amount, so show its figures instead of the bag preview.
+      if (_pendingOrder != null)
+        ..._orderSummaryRows(_pendingOrder!)
+      else ...[
+        _totalRow('Subtotal', '₹${formatRupees(cart.subtotalValue)}'),
+        _totalRow(
+          'Shipping',
+          shippingFor(cart.subtotalValue) == 0
+              ? 'Free'
+              : '₹${shippingFor(cart.subtotalValue).toStringAsFixed(0)}',
+        ),
         _totalRow(
           'GST (estimated)',
           '₹${formatRupees(estimatedTax(cart.items))}',
-        )
-      else
-        _totalRow('GST', '₹${_pendingOrder!.tax}'),
-      const Divider(),
-      if (_pendingOrder == null)
+        ),
+        const Divider(),
         _totalRow(
           'Estimated total',
           '₹${formatRupees(grandTotal(cart.items))}',
           bold: true,
-        )
-      else
-        _totalRow('Order total', '₹${_pendingOrder!.total}', bold: true),
+        ),
+      ],
       const SizedBox(height: 8),
       Text(
         'Deliver to ${_name.text}, ${_line.text}, ${_city.text} ${_pincode.text}',
@@ -404,6 +402,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
     ],
   );
+
+  /// The summary of an order that already exists, from the server's amounts
+  /// only (display; nothing here is sent back).
+  List<Widget> _orderSummaryRows(Order order) {
+    double amount(String value) => double.tryParse(value) ?? 0;
+    final discount = amount(order.discount);
+    final shipping = amount(order.shipping);
+    return [
+      _totalRow('Subtotal', '₹${formatRupees(amount(order.subtotal))}'),
+      if (discount > 0) _totalRow('Discount', '−₹${formatRupees(discount)}'),
+      _totalRow(
+        'Shipping',
+        shipping == 0 ? 'Free' : '₹${formatRupees(shipping)}',
+      ),
+      _totalRow('GST', '₹${formatRupees(amount(order.tax))}'),
+      const Divider(),
+      _totalRow(
+        'Order total',
+        '₹${formatRupees(amount(order.total))}',
+        bold: true,
+      ),
+    ];
+  }
 
   Widget _totalRow(String label, String value, {bool bold = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 3),
