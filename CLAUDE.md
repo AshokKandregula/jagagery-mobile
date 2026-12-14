@@ -11,7 +11,8 @@ If they differ, this file wins.
 1. `../jagagery/CLAUDE.md`, then `../jagagery/docs/project-context.md`
 2. The contract `../jagagery/contract/openapi.yaml`
 3. `../jagagery/docs/standards/00-common.md` + `mobile-flutter.md` (rule ids MO-xx)
-4. The code and tests of the screen you will change
+4. `impossible.md` (never attempt) and `learnings.md` (past mistakes), then the
+   code and tests of the screen you will change
 
 ## Operating mode (Class 2)
 
@@ -55,8 +56,16 @@ Protected code · anything not in the contract · a new dependency (persisting
 the token or cart with `shared_preferences` is one), env variable, secret,
 build or CI change · a Flutter/Dart upgrade or native changes under `android/`
 or `ios/` (permissions, signing, bundle ids) · how sign-in, tokens or personal
-data are stored or sent (DPDP) · no design token for what you need · an
-ambiguous brief · a failing test unrelated to your change.
+data are stored or sent (DPDP) · no design token for what you need · a UI
+request whose interaction is not spelled out (confirm it, or sketch it, before
+building) · an ambiguous brief · a failing test unrelated to your change.
+
+## Learnings and impossible things (Slop Meter)
+
+Before you finish a task, add a row to `learnings.md` if the founder corrected
+you, or a task or check failed for a reason you had to diagnose: what
+happened, root cause, the rule or check that now prevents it, status. Add what
+cannot or must not be done to `impossible.md`. A repeat becomes a check.
 
 ## Commands
 
@@ -70,8 +79,8 @@ flutter test --plain-name "GST"    # tests whose name matches
 flutter run                        # on a device or emulator
 ```
 
-Test first: write the failing test in `test/` (`*_test.dart`), then make it
-pass. Run the one file while working, the full suite and analyze before the PR.
+Test first: write the test in `test/` (`*_test.dart`), run it and see it fail,
+then make it pass. Run the one file while working, the full suite and analyze before the PR.
 
 ## Definition of done
 
