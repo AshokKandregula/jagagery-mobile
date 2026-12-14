@@ -1,159 +1,95 @@
-# jagagery-mobile — agent context
+# jagagery-mobile — agent rules
 
-**Role:** Customer mobile app. **Consumes** the API contract. Platform-adaptive (iOS/Android).
-**Stack:** Flutter 3.32.8 (stable) / Dart 3.8.1. Only runtime dependency is `http`.
-Tests: `flutter_test`. Lints: `flutter_lints` 5.
+Customer mobile app, platform-adaptive (Cupertino on iOS, Material 3 on
+Android). **Consumes** the API contract. Flutter 3.32.8 (pinned) / Dart 3.8.1;
+runtime dependencies `http` and `cupertino_icons`; tests `flutter_test`, lints
+`flutter_lints` 5. Full explanations: [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md).
+If they differ, this file wins.
 
-> Project-wide rules, the API contract (`../jagagery/contract/openapi.yaml`) and
-> the design system (`../jagagery/docs/design/`) live in the **hub**
-> (`../jagagery/CLAUDE.md` → `docs/project-context.md`). Read that first.
+## Before anything else, read
 
-## Operating mode: Class 2
+1. `../jagagery/CLAUDE.md`, then `../jagagery/docs/project-context.md`
+2. The contract `../jagagery/contract/openapi.yaml`
+3. `../jagagery/docs/standards/00-common.md` + `mobile-flutter.md` (rule ids MO-xx)
+4. The code and tests of the screen you will change
 
-You are handed **one independent feature or fix** and work on your own from
-brief to finished pull request. A human does not watch the steps — they review
-the PR. So the PR must stand on its own: tested, green, scoped, and honest about
-what was assumed.
+## Operating mode (Class 2)
 
-- You **may**: create a branch, edit code and tests, commit, push the branch,
-  open and update the PR.
-- You **may not**: push to `main`, merge or approve your own PR, enable
-  auto-merge, bypass or change branch protection, edit CI to make a check pass,
-  skip/delete/weaken a failing test, or use `--no-verify` / force-push to `main`.
-- Human review is the gate. GitHub enforces green CI; a human reads the PR and
-  merges it. You never merge, even when every check is green.
+One feature or fix → one branch (`feat|fix|chore/<slug>`) → one PR. A human
+reviews and merges. **Never:** push to `main`, merge or approve your own PR,
+enable auto-merge, change branch protection, edit CI to make a check pass,
+skip/delete/weaken a test, `--no-verify`, force-push.
 
-## Golden rules
+## Protected code — do not touch unless the task names it
 
-1. **Never touch checkout or payment code** unless the task explicitly says so:
-   `lib/screens/checkout.dart`, `lib/screens/checkout_revamp.dart`,
-   `lib/screens/confirmation*.dart`, and the totals maths in `lib/cart.dart`.
-2. **No secrets in the repo.** No keys, tokens, keystores or real credentials
-   in source, tests or platform folders. Anything compiled into the app is
-   extractable — treat it as public.
-3. **The contract is the source of truth.** `lib/api.dart` mirrors
-   `../jagagery/contract/openapi.yaml`. Never guess an endpoint or a field —
-   the backend owns the shape.
-4. **Money is display-only here.** Prices and totals come from the API as
-   decimal strings (₹, 2 dp). Show them; never treat a client-computed total as
-   the truth — the server recomputes every amount at checkout. Totals worked out
-   on the client are a preview only and are never sent to the API as amounts.
-5. **Adaptive UI.** Cupertino on iOS, Material 3 on Android, through
-   `lib/adaptive.dart` and `lib/theme.dart` — no one-platform-only screens.
-6. **Flutter version is pinned** (3.32.8) in CI. Do not upgrade Flutter or
-   migrate deprecated APIs inside a feature PR — that is its own task.
+- `lib/screens/checkout.dart`, `lib/screens/checkout_revamp.dart`
+- `lib/screens/confirmation*.dart`
+- the totals maths in `lib/cart.dart`
 
-## Workflow for every task
+## Forbidden patterns
 
-1. **Read first.** Hub context (`../jagagery/docs/project-context.md`), the
-   contract (`../jagagery/contract/openapi.yaml`), this file, and the code +
-   tests of the area you will change.
-2. **Branch** from up-to-date `main`: `feat/<slug>`, `fix/<slug>` or
-   `chore/<slug>`. One task = one branch = one PR.
-3. **Test first.** Write or extend the failing test in `test/` (`*_test.dart`), then
-   implement until it passes (red → green → refactor). Tests must not depend on
-   today's date, the network, or a running backend — mock the API client.
-4. **Thin vertical slice.** One small user-visible behaviour end to end. No
-   drive-by refactors or unrelated clean-ups.
-5. **Backend first.** If the API does not offer what you need, do not invent
-   it here — the change starts in `jagagery-backend` (see "Stop and ask").
-6. **Verify locally** — everything in "Definition of done".
-7. **Open the PR** using the template below, then check CI. If the check fails,
-   fix the cause and push again; never leave a red PR as "done".
+- Secrets, keys, keystores or real credentials anywhere: what is compiled into
+  the app can be extracted
+- An endpoint or field that is not in the contract: `lib/api.dart` mirrors it;
+  only `Api` uses `package:http` (MO-11)
+- Treating a client-computed total as truth or sending it as an amount: money
+  comes from the API as decimal strings and is display-only
+- A one-platform screen: every screen uses `AdaptivePage` and
+  `lib/adaptive.dart` / `lib/theme.dart`; decide platform only with
+  `usesCupertino(context)`, navigate with `adaptivePush` (MO-16 to MO-18)
+- Logic in widgets: what is computed from data goes in a pure function or
+  model, unit-tested (MO-10); a new shared notifier is stop-and-ask (MO-14)
+- Upgrading Flutter or migrating deprecated APIs inside a feature PR
+- `print` debugging, commented-out code, `!` where a local can be promoted (MO-26)
+- Tests that touch the network, a real backend or today's date: mock the client
+- Drive-by refactors or unrelated clean-ups in a task PR
 
-## Stop and ask (do not guess)
+## API contract
 
-Stop, and put the question in the PR description or ask the human, when:
+`lib/api.dart` mirrors `../jagagery/contract/openapi.yaml`. Need something the
+contract lacks? That is a backend change first, in `jagagery-backend`.
 
-- the task needs a change in protected code (checkout, confirmation, cart totals);
-- the task needs an endpoint, field or behaviour that is **not in the contract**
-  — that is a backend change first;
-- it needs a new dependency, a new env variable/secret, or a build/CI change;
-- it needs a Flutter/Dart upgrade, or native changes under `android/` or `ios/`
-  (permissions, signing, bundle ids);
-- it changes how sign-in, tokens or personal data are stored or sent (DPDP);
-- the design system has no token/component for what the task needs;
-- the brief is ambiguous enough that two reasonable readings give different code;
-- an existing test fails for a reason unrelated to your change.
+## Stop and ask
 
-## Layout
+Protected code · anything not in the contract · a new dependency (persisting
+the token or cart with `shared_preferences` is one), env variable, secret,
+build or CI change · a Flutter/Dart upgrade or native changes under `android/`
+or `ios/` (permissions, signing, bundle ids) · how sign-in, tokens or personal
+data are stored or sent (DPDP) · no design token for what you need · an
+ambiguous brief · a failing test unrelated to your change.
 
-```
-pubspec.yaml · analysis_options.yaml
-lib/
-  main.dart · app.dart        entry + app shell/navigation
-  adaptive.dart · theme.dart  platform-adaptive widgets + theme
-  api.dart                    API client + models (mirrors the contract)
-  cart.dart                   `CartModel` (ChangeNotifier) + cart maths  ← protected
-  screens/                    one file per screen: detail, bag, checkout,
-                              confirmation, tracking, account (+ `*_revamp.dart`)
-  screens/checkout*.dart · confirmation*.dart                            ← protected
-test/                         cart, models, screens, adaptive design, widget tests
-android/ · ios/               platform projects
-```
-
-- Keep logic out of widgets: `CartModel` + pure cart maths, unit-tested.
-- Effective-Dart conventions; small widgets; clear names; comments explain *why*.
-- Token and cart are session-only today — persisting them
-  (`shared_preferences`) is a new dependency: ask first.
-
-## Build & test
+## Commands
 
 ```bash
 flutter pub get
-flutter analyze   # must report "No issues found!" (infos fail CI too)
-flutter test      # must pass
-flutter run       # on a device/emulator
+flutter analyze                    # must say "No issues found!" (infos fail CI)
+flutter analyze lib/cart.dart      # analyse one file
+flutter test                       # all tests
+flutter test test/cart_test.dart   # one test file
+flutter test --plain-name "GST"    # tests whose name matches
+flutter run                        # on a device or emulator
 ```
+
+Test first: write the failing test in `test/` (`*_test.dart`), then make it
+pass. Run the one file while working, the full suite and analyze before the PR.
 
 ## Definition of done
 
-1. `flutter analyze` reports no issues.
-2. `flutter test` passes.
-3. New behaviour has a test; a bug fix has a test that failed before the fix.
-4. Only contract endpoints/fields are used; both platforms still render.
-5. No secrets, no `print` debugging, no commented-out code, no unrelated files
-   (`build/`, `.dart_tool/` are generated).
-6. Work is on a branch and opened as a **pull request with assumptions noted**.
-   Never push to `main`.
-7. The `test` CI check is green on the PR.
+1. `flutter analyze` reports no issues and `flutter test` passes
+2. New behaviour has a test; a bug fix has a test that failed before the fix
+3. Only contract endpoints and fields; both platforms still render
+4. No secrets, `print` debugging, commented-out code or unrelated files
+   (`build/`, `.dart_tool/` are generated)
+5. PR opened from a branch with the template (`.github/pull_request_template.md`)
+   filled in, assumptions listed, screenshots if the UI changed; CI `test` green
+6. An agentic lesson or a founder correction is recorded in the hub
+   (`../jagagery/docs/class3/journal.json`)
 
-## Pull request template
+## Where things are
 
-```
-## What
-<the behaviour that changed, in 1–3 bullets>
+`lib/main.dart`, `app.dart` entry and navigation · `adaptive.dart`, `theme.dart`
+adaptive widgets and theme · `api.dart` client and models · `cart.dart` cart
+state and maths · `offers.dart` · `lib/screens/` one file per screen · `test/` ·
+layout, CI and protection detail in [`docs/AGENT-GUIDE.md`](docs/AGENT-GUIDE.md).
 
-## Why
-<the task / issue this delivers>
-
-## How verified
-- flutter analyze       → <result>
-- flutter test          → <result>
-
-## Assumptions
-<every decision you made that the brief did not spell out>
-
-## Contract
-<"uses existing endpoints only" | which endpoints/fields, and the backend PR they depend on>
-
-## Screens touched
-<pages/screens changed; screenshots if the UI changed>
-
-## Not done / follow-ups
-<anything left out, or "none">
-```
-
-## CI and branch protection
-
-`.github/workflows/ci.yml` runs on every PR and on push to `main`:
-
-| Check | What it runs |
-|-------|--------------|
-| `test` | `flutter pub get` → `flutter analyze` → `flutter test` (Flutter 3.32.8) |
-
-`main` is protected: PR required, `test` required with the branch up to date,
-conversations resolved, no bypass (admins included), no force pushes. GitHub
-does not enforce an approval (one account cannot approve its own PRs), so the
-human review is the merge itself. Details and the readiness checklist are in
-the hub: `../jagagery/docs/CLASS2-SETUP.md`.
+This file must stay under 120 lines (CI checks it).
