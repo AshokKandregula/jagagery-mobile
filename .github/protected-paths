@@ -10,3 +10,4 @@ lib/cart.dart
 android/*
 ios/*
 .github/*
+# Rehearsal: this line exists only on a throwaway draft PR.
