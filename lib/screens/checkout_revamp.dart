@@ -58,7 +58,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         _onlineAvailable = false;
         // A late answer must not turn a reviewed online order into cash on
         // delivery unseen.
-        if (_stage == 2 && !_busy) _stage = 1;
+        if (!_busy && _pendingOrder == null) _backToPayment();
       });
     } on Exception {
       // Keep offering it: starting the payment gives the server's answer.
@@ -92,6 +92,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _signIn() async {
     final signedIn = await adaptivePush<bool>(context, const AccountScreen());
     if (signedIn == true && mounted) setState(() {});
+  }
+
+  /// Shows the choice again when cash on delivery replaced what was chosen.
+  void _backToPayment() {
+    if (_stage == 2 && _chosenPayment != 'COD') _stage = 1;
   }
 
   Future<void> _openOrder(Order order) => adaptiveReplace<void, void>(
@@ -133,7 +138,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (!mounted) return;
+      setState(() {
+        _error = error.toString();
+        if (_pendingOrder == null && !_onlineAvailable) _backToPayment();
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -446,11 +455,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       ),
       const SizedBox(height: 10),
-      AdaptiveField(
-        controller: _coupon,
-        label: 'Coupon (optional)',
-        placeholder: 'Enter code',
-      ),
+      if (_pendingOrder == null)
+        AdaptiveField(
+          controller: _coupon,
+          label: 'Coupon (optional)',
+          placeholder: 'Enter code',
+        ),
       const SizedBox(height: 14),
       // Once the order exists (payment failed, retry pending) the server has
       // fixed every amount, so show its figures instead of the bag preview.

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:jagagery_mobile/api.dart';
+import 'package:jagagery_mobile/cart.dart';
 import 'package:jagagery_mobile/payments.dart';
 import 'package:jagagery_mobile/razorpay_window.dart';
 
@@ -155,7 +156,7 @@ void main() {
     );
     await expectLater(
       pay(
-        FakeCheckoutWindow.closed('Declined.'),
+        FakeCheckoutWindow.closed('Declined'),
         started: _payment('PENDING', checkout: _checkout),
       ),
       saying('Declined. You can pay again for the same order.'),
@@ -204,6 +205,41 @@ void main() {
     final payment = Payment.fromJson(_payment('ON_HOLD'));
     expect(payment.status, PaymentStatus.unknown);
     expect(payment.isSettled, isFalse);
+  });
+
+  test('only the bag an order was made from is recognised as its bag', () {
+    CartItem item(int variantId, int quantity) => CartItem(
+      variantId: variantId,
+      name: 'Jaggery',
+      sku: null,
+      price: '180.00',
+      packSizeGrams: 500,
+      formDisplay: 'Block',
+      quantity: quantity,
+    );
+    final order = Order.fromJson({
+      'id': 1,
+      'code': 'VAJ-1',
+      'status': 'PENDING',
+      'subtotal': '1.00',
+      'discount': '0.00',
+      'shipping': '0.00',
+      'total': '1.00',
+      'items': [
+        for (final (lot, quantity) in [2, 1].indexed)
+          {
+            'id': lot,
+            'variant': 5,
+            'quantity': quantity,
+            'unit_price': '1.00',
+            'line_total': '1.00',
+          },
+      ],
+    });
+    expect(isBagOfOrder([item(5, 3)], order), isTrue);
+    expect(isBagOfOrder([item(5, 2)], order), isFalse);
+    expect(isBagOfOrder([item(5, 3), item(6, 1)], order), isFalse);
+    expect(isBagOfOrder([], order), isFalse);
   });
 
   group('failureReason', () {

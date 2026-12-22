@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../adaptive.dart';
 import '../api.dart';
+import '../cart.dart';
 import '../payments.dart';
 import '../razorpay_window.dart';
 import '../theme.dart';
@@ -111,6 +112,10 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
               Text(_error ?? 'Order not found.', textAlign: TextAlign.center),
               const SizedBox(height: 12),
               AdaptivePrimaryButton(label: 'Retry', onPressed: _load),
+              TextButton(
+                onPressed: () => _close(context),
+                child: const Text('Close'),
+              ),
             ],
           ),
         ),
@@ -128,8 +133,8 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
         text:
             'This order will not be packed. If money left your account for it, the mill will refund it.',
         action: AdaptivePrimaryButton(
-          label: 'Shop this harvest',
-          onPressed: () => _backToShop(context),
+          label: 'Close',
+          onPressed: () => _close(context),
         ),
       );
     } else {
@@ -278,7 +283,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
   }
 }
 
-void _backToShop(BuildContext context) =>
+void _close(BuildContext context) =>
     Navigator.of(context).popUntil((route) => route.isFirst);
 
 /// An order that is not confirmed: a heading, its code, what it means and,
@@ -355,6 +360,7 @@ class _UnpaidOrderState extends State<_UnpaidOrder> {
     });
     try {
       await payForOrder(widget.order, widget.window);
+      if (isBagOfOrder(cart.items, widget.order)) cart.clear();
       await widget.onChanged();
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -405,8 +411,8 @@ class _UnpaidOrderState extends State<_UnpaidOrder> {
           ),
           const SizedBox(height: 8),
           TextButton(
-            onPressed: _busy ? null : () => _backToShop(context),
-            child: const Text('Shop this harvest'),
+            onPressed: _busy ? null : () => _close(context),
+            child: const Text('Close'),
           ),
         ],
       ),

@@ -1,6 +1,5 @@
-import 'dart:async';
-
 import 'api.dart';
+import 'cart.dart';
 
 /// Shown when the server has no Razorpay keys; the same words as the website.
 const onlineNotAvailable =
@@ -9,12 +8,6 @@ const onlineNotAvailable =
 /// Shown when money may be on its way but the server cannot say so yet.
 const paymentNotConfirmed =
     'Your bank has not confirmed this payment yet. Check again in a minute before paying again.';
-
-const _noConnection =
-    'We could not reach the shop. Check your connection and try again.';
-
-/// A phone coming back from a UPI app may hold a dead connection.
-const _patience = Duration(seconds: 30);
 
 const _payAgain = 'You can pay again for the same order.';
 
@@ -50,7 +43,7 @@ abstract interface class CheckoutWindow {
 Future<void> payForOrder(Order order, CheckoutWindow window) async {
   // Starting again is safe: the server first asks Razorpay whether an earlier
   // try went through.
-  final payment = await _orSay(_noConnection, Api.startPayment(order.id));
+  final payment = await Api.startPayment(order.id);
   if (payment.isSettled) return;
   final checkout = payment.checkout;
   if (checkout == null) throw ApiException(paymentNotConfirmed);
@@ -63,25 +56,28 @@ Future<void> payForOrder(Order order, CheckoutWindow window) async {
   switch (result) {
     case CheckoutClosed(:final reason):
       final why = reason.isEmpty ? 'The payment was not finished.' : reason;
-      throw ApiException('$why $_payAgain');
+      final stop = why.endsWith('.') ? '' : '.';
+      throw ApiException('$why$stop $_payAgain');
     case CheckoutSigned(:final proof):
-      // The connection may drop after the money was sent.
-      final confirmed = await _orSay(
-        paymentNotConfirmed,
-        Api.confirmPayment(payment.id, proof),
-      );
+      final Payment confirmed;
+      try {
+        confirmed = await Api.confirmPayment(payment.id, proof);
+      } on ConnectionException {
+        // The customer has paid; only the answer was lost.
+        throw ApiException(paymentNotConfirmed);
+      }
       if (!confirmed.isSettled) throw ApiException(paymentNotConfirmed);
   }
 }
 
-/// The server's own words pass through; a lost or stalled connection becomes
-/// [message].
-Future<T> _orSay<T>(String message, Future<T> request) async {
-  try {
-    return await request.timeout(_patience);
-  } on ApiException {
-    rethrow;
-  } on Exception {
-    throw ApiException(message);
+/// True if the bag still holds exactly what [order] was made from.
+bool isBagOfOrder(List<CartItem> bag, Order order) {
+  final left = {for (final item in bag) item.variantId: item.quantity};
+  // One bag line can be several order lines, one for each lot.
+  for (final line in order.items) {
+    final variantId = line.variantId;
+    if (variantId == null) return false;
+    left[variantId] = (left[variantId] ?? 0) - line.quantity;
   }
+  return bag.isNotEmpty && left.values.every((quantity) => quantity == 0);
 }

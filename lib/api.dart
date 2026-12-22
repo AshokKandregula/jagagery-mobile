@@ -97,6 +97,9 @@ class Product {
 /// One line on a placed order (price snapshotted server-side).
 class OrderItem {
   final int id;
+
+  /// The pack that was bought; null from an older backend.
+  final int? variantId;
   final String productName;
   final String? variantSku;
   final int quantity;
@@ -107,6 +110,7 @@ class OrderItem {
 
   OrderItem.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
+      variantId = j['variant'] as int?,
       productName = (j['product_name'] ?? '') as String,
       variantSku = j['variant_sku'] as String?,
       quantity = j['quantity'] as int,
@@ -356,6 +360,14 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// The shop could not be reached: whether the request arrived is unknown.
+class ConnectionException extends ApiException {
+  ConnectionException()
+    : super(
+        'We could not reach the shop. Check your connection and try again.',
+      );
+}
+
 /// The server will never take a payment for this order: it has to be placed
 /// again.
 class OrderNotPayableException extends ApiException {
@@ -377,10 +389,24 @@ class Api {
     return 'http://localhost:8000';
   }
 
+  /// A phone coming back from a UPI app may hold a dead connection.
+  static const _patience = Duration(seconds: 30);
+
   static Map<String, String> _headers() => {
     'Content-Type': 'application/json',
     if (authToken != null) 'Authorization': 'Token $authToken',
   };
+
+  /// Sends a request; a lost connection becomes words instead of an address.
+  static Future<http.Response> _reach(Future<http.Response> request) async {
+    try {
+      return await request;
+    } on ApiException {
+      rethrow;
+    } on Exception {
+      throw ConnectionException();
+    }
+  }
 
   static String _detail(http.Response res, String fallback) {
     try {
@@ -466,15 +492,17 @@ class Api {
     String? coupon,
     String paymentMethod = 'UPI',
   }) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/orders/'),
-      headers: _headers(),
-      body: jsonEncode({
-        'items': items,
-        'address': address.toJson(),
-        if (coupon != null && coupon.isNotEmpty) 'coupon': coupon,
-        'payment_method': paymentMethod,
-      }),
+    final res = await _reach(
+      http.post(
+        Uri.parse('$baseUrl/api/orders/'),
+        headers: _headers(),
+        body: jsonEncode({
+          'items': items,
+          'address': address.toJson(),
+          if (coupon != null && coupon.isNotEmpty) 'coupon': coupon,
+          'payment_method': paymentMethod,
+        }),
+      ),
     );
     if (res.statusCode == 401) {
       throw ApiException('Please sign in to place your order.');
@@ -486,9 +514,8 @@ class Api {
   }
 
   static Future<Order> fetchOrder(int id) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/api/orders/$id/'),
-      headers: _headers(),
+    final res = await _reach(
+      http.get(Uri.parse('$baseUrl/api/orders/$id/'), headers: _headers()),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'Could not load the order.'));
@@ -531,10 +558,14 @@ class Api {
 
   /// `POST /api/payments/`: start paying, or pay again for the same order.
   static Future<Payment> startPayment(int orderId) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/payments/'),
-      headers: _headers(),
-      body: jsonEncode({'order': orderId}),
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/payments/'),
+            headers: _headers(),
+            body: jsonEncode({'order': orderId}),
+          )
+          .timeout(_patience),
     );
     if (res.statusCode == 400) {
       throw OrderNotPayableException(
@@ -551,10 +582,14 @@ class Api {
 
   /// `POST /api/payments/{id}/confirm/`: hand in Razorpay's proof.
   static Future<Payment> confirmPayment(int id, PaymentProof proof) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/payments/$id/confirm/'),
-      headers: _headers(),
-      body: jsonEncode(proof.toJson()),
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/payments/$id/confirm/'),
+            headers: _headers(),
+            body: jsonEncode(proof.toJson()),
+          )
+          .timeout(_patience),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'Payment confirmation is pending.'));

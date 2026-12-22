@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
@@ -28,12 +29,24 @@ Map<String, dynamic> _order({
   'shipping': '49.00',
   'tax': '18.00',
   'total': '427.00',
-  'items': <Object>[],
+  'items': [
+    {
+      'id': 1,
+      'variant': 1,
+      'product_name': 'Jaggery',
+      'quantity': 2,
+      'unit_price': '180.00',
+      'line_total': '360.00',
+    },
+  ],
 };
 
 /// A small server: one order, unpaid until its payment is confirmed.
 class _Server {
   bool isOnlineAvailable = true;
+
+  /// Set to hold back the answer about payment options until it completes.
+  Future<void>? optionsWait;
 
   /// Set to answer a started payment with 400 and these words.
   String? refusal;
@@ -48,6 +61,7 @@ class _Server {
     final path = request.url.path;
     calls.add('${request.method} $path');
     if (path == '/api/payments/options/') {
+      await optionsWait;
       return _json({'is_online_available': isOnlineAvailable});
     }
     if (request.method == 'POST' && path == '/api/orders/') {
@@ -173,6 +187,7 @@ void main() {
           expect(cart.items, hasLength(1));
           expect(find.text('Open order VAJ-7'), findsOneWidget);
           expect(find.text('Back'), findsNothing);
+          expect(find.textContaining('Coupon'), findsNothing);
 
           window.ending = FakeCheckoutWindow.paid().ending;
           await tester.tap(find.text('Retry payment for VAJ-7'));
@@ -215,6 +230,27 @@ void main() {
             server.calls.where((call) => call == 'POST /api/orders/'),
             hasLength(2),
           );
+        }, () => server.client);
+      },
+    );
+
+    testWidgets(
+      '${platform.name}: learning late that only cash works shows the choice again',
+      (tester) async {
+        _useSize(tester, platform);
+        final answer = Completer<void>();
+        final server = _Server()
+          ..isOnlineAvailable = false
+          ..optionsWait = answer.future;
+        await http.runWithClient(() async {
+          await _goToPayment(tester, platform, FakeCheckoutWindow.paid());
+          await tester.tap(find.text('Continue to Review'));
+          await tester.pump();
+          expect(find.text('Pay ₹427'), findsOneWidget);
+          answer.complete();
+          await tester.pumpAndSettle();
+          expect(find.text(onlineNotAvailable), findsOneWidget);
+          expect(find.text('Pay ₹427'), findsNothing);
         }, () => server.client);
       },
     );
@@ -293,6 +329,8 @@ void main() {
           await tester.tap(find.text('Pay now · ₹427.00'));
           await tester.pumpAndSettle();
           expect(find.text('Order confirmed'), findsOneWidget);
+          // The bag was this order: left full, it would be bought twice.
+          expect(cart.items, isEmpty);
           expect(tester.takeException(), isNull);
         }, () => server.client);
       },
@@ -309,7 +347,7 @@ void main() {
         expect(find.text('Order cancelled'), findsOneWidget);
         expect(find.text('Order confirmed'), findsNothing);
         expect(find.textContaining('Pay now'), findsNothing);
-        expect(find.text('Shop this harvest'), findsOneWidget);
+        expect(find.text('Close'), findsOneWidget);
         // Clear of the translucent iOS bar.
         expect(
           tester.getTopLeft(find.text('Order cancelled')).dy,
