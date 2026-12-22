@@ -336,6 +336,22 @@ void main() {
       },
     );
 
+    testWidgets(
+      '${platform.name}: an order found paid empties the bag it was made from',
+      (tester) async {
+        _useSize(tester, platform);
+        final server = _Server()..order = _order(due: null);
+        await http.runWithClient(() async {
+          await tester.pumpWidget(
+            _host(platform, const ConfirmationScreen(orderId: 7)),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Order confirmed'), findsOneWidget);
+          expect(cart.items, isEmpty);
+        }, () => server.client);
+      },
+    );
+
     testWidgets('${platform.name}: a cancelled order says so', (tester) async {
       _useSize(tester, platform);
       final server = _Server()..order = _order(status: 'CANCELLED', due: null);
@@ -345,6 +361,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Order cancelled'), findsOneWidget);
+        expect(cart.items, hasLength(1));
         expect(find.text('Order confirmed'), findsNothing);
         expect(find.textContaining('Pay now'), findsNothing);
         expect(find.text('Close'), findsOneWidget);

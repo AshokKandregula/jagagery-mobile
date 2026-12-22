@@ -46,6 +46,9 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     });
     try {
       final order = await Api.fetchOrder(widget.orderId);
+      // However the payment became known, the bag this order was made from must
+      // not be bought twice.
+      if (order.isConfirmed && isBagOfOrder(cart.items, order)) cart.clear();
       Certificate? certificate;
       final lots = order.items.map((item) => item.lotCode).whereType<String>();
       if (lots.isNotEmpty) {
@@ -360,7 +363,6 @@ class _UnpaidOrderState extends State<_UnpaidOrder> {
     });
     try {
       await payForOrder(widget.order, widget.window);
-      if (isBagOfOrder(cart.items, widget.order)) cart.clear();
       await widget.onChanged();
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);

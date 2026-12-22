@@ -362,10 +362,10 @@ class ApiException implements Exception {
 
 /// The shop could not be reached: whether the request arrived is unknown.
 class ConnectionException extends ApiException {
-  ConnectionException()
-    : super(
+  ConnectionException([
+    super.message =
         'We could not reach the shop. Check your connection and try again.',
-      );
+  ]);
 }
 
 /// The server will never take a payment for this order: it has to be placed
@@ -492,18 +492,26 @@ class Api {
     String? coupon,
     String paymentMethod = 'UPI',
   }) async {
-    final res = await _reach(
-      http.post(
-        Uri.parse('$baseUrl/api/orders/'),
-        headers: _headers(),
-        body: jsonEncode({
-          'items': items,
-          'address': address.toJson(),
-          if (coupon != null && coupon.isNotEmpty) 'coupon': coupon,
-          'payment_method': paymentMethod,
-        }),
-      ),
-    );
+    final http.Response res;
+    try {
+      res = await _reach(
+        http.post(
+          Uri.parse('$baseUrl/api/orders/'),
+          headers: _headers(),
+          body: jsonEncode({
+            'items': items,
+            'address': address.toJson(),
+            if (coupon != null && coupon.isNotEmpty) 'coupon': coupon,
+            'payment_method': paymentMethod,
+          }),
+        ),
+      );
+    } on ConnectionException {
+      // Trying again could place a second order.
+      throw ConnectionException(
+        'We did not hear back, so your order may already be placed. Ask the mill before ordering again.',
+      );
+    }
     if (res.statusCode == 401) {
       throw ApiException('Please sign in to place your order.');
     }

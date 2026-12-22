@@ -201,6 +201,31 @@ void main() {
     );
   });
 
+  test('an order whose answer was lost is not sent again blindly', () async {
+    final client = MockClient(
+      (_) async => throw http.ClientException('SocketException uri=http://x'),
+    );
+    await expectLater(
+      http.runWithClient(
+        () => Api.createOrder(
+          items: const [],
+          address: const Address(
+            name: 'A',
+            phone: '1',
+            line: 'l',
+            city: 'c',
+            pincode: '531001',
+            state: 's',
+          ),
+        ),
+        () => client,
+      ),
+      saying(
+        'We did not hear back, so your order may already be placed. Ask the mill before ordering again.',
+      ),
+    );
+  });
+
   test('a payment status newer than the app is not taken for paid', () {
     final payment = Payment.fromJson(_payment('ON_HOLD'));
     expect(payment.status, PaymentStatus.unknown);
