@@ -26,6 +26,7 @@ skip/delete/weaken a test, `--no-verify`, force-push.
 - `lib/screens/checkout.dart`, `lib/screens/checkout_revamp.dart`
 - `lib/screens/confirmation*.dart`
 - the totals maths in `lib/cart.dart`
+- CI fails a PR that changes these or `.github/` until the founder adds the `protected-code-ok` label; never add it yourself
 
 ## Forbidden patterns
 
