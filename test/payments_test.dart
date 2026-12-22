@@ -174,6 +174,38 @@ void main() {
     );
   });
 
+  test('an order the server will never take money for is told apart', () async {
+    await expectLater(
+      pay(
+        FakeCheckoutWindow.paid(),
+        started: {'detail': 'Please place it again.'},
+        startStatus: 400,
+      ),
+      throwsA(isA<OrderNotPayableException>()),
+    );
+  });
+
+  test('a lost connection before paying is told in words', () async {
+    final client = MockClient(
+      (_) async => throw http.ClientException('SocketException uri=http://x'),
+    );
+    await expectLater(
+      http.runWithClient(
+        () => payForOrder(_order, FakeCheckoutWindow.paid()),
+        () => client,
+      ),
+      saying(
+        'We could not reach the shop. Check your connection and try again.',
+      ),
+    );
+  });
+
+  test('a payment status newer than the app is not taken for paid', () {
+    final payment = Payment.fromJson(_payment('ON_HOLD'));
+    expect(payment.status, PaymentStatus.unknown);
+    expect(payment.isSettled, isFalse);
+  });
+
   group('failureReason', () {
     test('closing the window is not a failure', () {
       expect(failureReason(2, 'Payment processing cancelled by user'), '');

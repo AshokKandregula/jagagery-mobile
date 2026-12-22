@@ -34,6 +34,12 @@ Map<String, dynamic> _order({
 /// A small server: one order, unpaid until its payment is confirmed.
 class _Server {
   bool isOnlineAvailable = true;
+
+  /// Set to answer a started payment with 400 and these words.
+  String? refusal;
+
+  /// How many order reads still answer before the connection is gone.
+  int readsLeft = 99;
   Map<String, dynamic> order = _order();
   final List<String> calls = [];
   Object? orderBody;
@@ -47,6 +53,10 @@ class _Server {
     if (request.method == 'POST' && path == '/api/orders/') {
       orderBody = jsonDecode(request.body);
       return _json(order, 201);
+    }
+    final why = refusal;
+    if (path == '/api/payments/' && why != null) {
+      return _json({'detail': why}, 400);
     }
     if (path == '/api/payments/') {
       return _json({
@@ -65,6 +75,7 @@ class _Server {
       order = _order(due: null);
       return _json({'id': 3, 'provider': 'RAZORPAY', 'status': 'PAID'});
     }
+    if (readsLeft-- <= 0) return _json({'detail': 'Server is down.'}, 500);
     return _json(order);
   });
 
@@ -160,6 +171,8 @@ void main() {
             findsOneWidget,
           );
           expect(cart.items, hasLength(1));
+          expect(find.text('Open order VAJ-7'), findsOneWidget);
+          expect(find.text('Back'), findsNothing);
 
           window.ending = FakeCheckoutWindow.paid().ending;
           await tester.tap(find.text('Retry payment for VAJ-7'));
@@ -171,6 +184,59 @@ void main() {
             hasLength(1),
           );
           expect(window.opened, hasLength(2));
+        }, () => server.client);
+      },
+    );
+
+    testWidgets(
+      '${platform.name}: an order that cannot be paid can be placed again with cash',
+      (tester) async {
+        _useSize(tester, platform);
+        final server = _Server()..refusal = 'Please place it again.';
+        await http.runWithClient(() async {
+          await _goToPayment(tester, platform, FakeCheckoutWindow.paid());
+          await tester.tap(find.text('Continue to Review'));
+          await tester.pump();
+          await tester.tap(find.text('Pay ₹427'));
+          await tester.pumpAndSettle();
+          expect(find.text('Please place it again.'), findsOneWidget);
+
+          await tester.tap(find.text('Cash on delivery'));
+          await tester.pump();
+          await tester.tap(find.text('Continue to Review'));
+          await tester.pump();
+          await tester.tap(find.text('Pay ₹427'));
+          await tester.pumpAndSettle();
+          expect(
+            (server.orderBody! as Map<String, dynamic>)['payment_method'],
+            'COD',
+          );
+          expect(
+            server.calls.where((call) => call == 'POST /api/orders/'),
+            hasLength(2),
+          );
+        }, () => server.client);
+      },
+    );
+
+    testWidgets(
+      '${platform.name}: a paid order that cannot be read again is not shown as unpaid',
+      (tester) async {
+        _useSize(tester, platform);
+        final server = _Server()..readsLeft = 1;
+        await http.runWithClient(() async {
+          await tester.pumpWidget(
+            _host(
+              platform,
+              ConfirmationScreen(orderId: 7, window: FakeCheckoutWindow.paid()),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Pay now · ₹427.00'));
+          await tester.pumpAndSettle();
+          expect(find.text('Payment not finished'), findsNothing);
+          expect(find.text('Server is down.'), findsOneWidget);
+          expect(find.text('Retry'), findsOneWidget);
         }, () => server.client);
       },
     );
@@ -243,6 +309,12 @@ void main() {
         expect(find.text('Order cancelled'), findsOneWidget);
         expect(find.text('Order confirmed'), findsNothing);
         expect(find.textContaining('Pay now'), findsNothing);
+        expect(find.text('Shop this harvest'), findsOneWidget);
+        // Clear of the translucent iOS bar.
+        expect(
+          tester.getTopLeft(find.text('Order cancelled')).dy,
+          greaterThan(44),
+        );
       }, () => server.client);
     });
   }

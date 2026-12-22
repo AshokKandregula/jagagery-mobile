@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 
 import 'api.dart';
@@ -21,25 +22,38 @@ class RazorpayWindow implements CheckoutWindow {
       if (!result.isCompleted) result.complete(how);
     }
 
+    void fail(String message) {
+      if (!result.isCompleted) result.completeError(ApiException(message));
+    }
+
+    // On Android the plugin replays an answer that arrived while the app was
+    // closed, as soon as anyone listens. This listener takes it, so that it
+    // cannot end this payment; the server learns of that one by itself.
+    Razorpay().on('earlier payment', (_) {});
+
     final razorpay = Razorpay();
     razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, (
       PaymentSuccessResponse response,
     ) {
       final paymentId = response.paymentId;
       final signature = response.signature;
-      // The plugin can replay an answer that belongs to an earlier order.
-      if (response.orderId != checkout.razorpayOrderId) return;
-      if (paymentId == null || signature == null) return;
+      if (paymentId == null || signature == null) {
+        return fail(paymentNotConfirmed);
+      }
       end(
         CheckoutSigned(
           PaymentProof(paymentId: paymentId, signature: signature),
         ),
       );
     });
-    razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (
-      PaymentFailureResponse response,
-    ) {
-      end(CheckoutClosed(failureReason(response.code, response.message)));
+    // 'error' is what the plugin emits for an answer it does not know.
+    for (final event in [Razorpay.EVENT_PAYMENT_ERROR, 'error']) {
+      razorpay.on(event, (PaymentFailureResponse response) {
+        end(CheckoutClosed(failureReason(response.code, response.message)));
+      });
+    }
+    razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, (ExternalWalletResponse _) {
+      end(const CheckoutClosed(''));
     });
 
     try {
@@ -53,15 +67,16 @@ class RazorpayWindow implements CheckoutWindow {
           'currency': checkout.currency,
           'name': 'Verified Anakapalli Jaggery',
           'description': 'Order $orderCode',
-          // Only the method: the customer types their own phone number (DPDP).
+          // No phone or email (DPDP, least data): the customer types them.
+          // Razorpay's docs say it opens on this method only when both are
+          // given, so today it may open on its first screen.
           'prefill': {'method': method.toLowerCase()},
         }),
-        (_, _) {
-          if (result.isCompleted) return;
-          result.completeError(
-            ApiException('The payment window could not open. Try again.'),
-          );
-        },
+        (error, _) => fail(
+          error is PlatformException || error is MissingPluginException
+              ? 'The payment window could not open. Check your connection and try again.'
+              : paymentNotConfirmed,
+        ),
       );
       return await result.future;
     } finally {

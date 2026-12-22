@@ -16,10 +16,18 @@ void main() {
   });
   Map<dynamic, dynamic>? options;
 
+  Matcher saying(String text) =>
+      throwsA(isA<ApiException>().having((e) => e.message, 'message', text));
+
   void answer(Object? Function() open, {Object? resync}) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
-          if (call.method != 'open') return resync;
+          if (call.method != 'open') {
+            // Like the plugin: a kept answer is handed over once.
+            final kept = resync;
+            resync = null;
+            return kept;
+          }
           options = call.arguments as Map<dynamic, dynamic>;
           return open();
         });
@@ -70,19 +78,51 @@ void main() {
     expect((await open() as CheckoutClosed).reason, '');
   });
 
-  test(
-    'an answer left over from another order is not taken for this one',
-    () async {
-      answer(
-        () => success('order_1', 'pay_1'),
-        resync: success('order_0', 'pay_0'),
-      );
+  test('an answer kept from an earlier payment cannot end this one', () async {
+    for (final kept in [
+      success('order_0', 'pay_0'),
+      {
+        'type': 1,
+        'data': {'code': 2, 'message': 'Payment cancelled'},
+      },
+    ]) {
+      answer(() => success('order_1', 'pay_1'), resync: kept);
       expect((await open() as CheckoutSigned).proof.paymentId, 'pay_1');
-    },
-  );
+    }
+  });
 
   test('a window that cannot open is an error, not a wait for ever', () async {
     answer(() => throw PlatformException(code: 'broken'));
-    await expectLater(open(), throwsA(isA<ApiException>()));
+    await expectLater(
+      open(),
+      saying(
+        'The payment window could not open. Check your connection and try again.',
+      ),
+    );
+  });
+
+  test('a success without its signature may still be money sent', () async {
+    answer(
+      () => {
+        'type': 0,
+        'data': {'razorpay_payment_id': 'pay_1'},
+      },
+    );
+    await expectLater(open(), saying(paymentNotConfirmed));
+    answer(() => {'type': 0});
+    await expectLater(open(), saying(paymentNotConfirmed));
+  });
+
+  test('any other answer ends the wait', () async {
+    for (final other in [
+      {
+        'type': 2,
+        'data': {'external_wallet': 'paytm'},
+      },
+      {'type': 9},
+    ]) {
+      answer(() => other);
+      expect(await open(), isA<CheckoutClosed>());
+    }
   });
 }

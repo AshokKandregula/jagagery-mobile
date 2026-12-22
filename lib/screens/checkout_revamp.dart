@@ -53,7 +53,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _loadPaymentOptions() async {
     try {
       final available = await Api.isOnlinePaymentAvailable();
-      if (mounted) setState(() => _onlineAvailable = available);
+      if (!mounted || available) return;
+      setState(() {
+        _onlineAvailable = false;
+        // A late answer must not turn a reviewed online order into cash on
+        // delivery unseen.
+        if (_stage == 2 && !_busy) _stage = 1;
+      });
     } on Exception {
       // Keep offering it: starting the payment gives the server's answer.
     }
@@ -88,6 +94,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (signedIn == true && mounted) setState(() {});
   }
 
+  Future<void> _openOrder(Order order) => adaptiveReplace<void, void>(
+    context,
+    ConfirmationScreen(orderId: order.id, window: widget.window),
+  );
+
   Future<void> _pay() async {
     setState(() {
       _busy = true;
@@ -112,20 +123,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _pendingOrder = order;
       await payForOrder(order, widget.window);
       cart.clear();
+      if (mounted) await _openOrder(order);
+    } on OrderNotPayableException catch (error) {
       if (mounted) {
-        await adaptiveReplace<void, void>(
-          context,
-          ConfirmationScreen(orderId: order.id, window: widget.window),
-        );
+        setState(() {
+          _error = error.message;
+          _pendingOrder = null;
+          _stage = 1;
+        });
       }
     } catch (error) {
-      if (mounted) {
-        setState(
-          () => _error = _pendingOrder == null
-              ? error.toString()
-              : 'Order ${_pendingOrder!.code} is safe. ${error.toString()} Retry payment below.',
-        );
-      }
+      if (mounted) setState(() => _error = error.toString());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -179,19 +187,6 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       children: [
         _StageHeader(stage: _stage),
         const SizedBox(height: 20),
-        if (_error != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFE0D4),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              _error!,
-              style: const TextStyle(color: Color(0xFF8A3413)),
-            ),
-          ),
         if (_stage == 0)
           _addressStage()
         else if (_stage == 1)
@@ -207,44 +202,89 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : _pendingOrder == null
         ? 'Pay ₹${formatRupees(grandTotal(cart.items))}'
         : 'Retry payment for ${_pendingOrder!.code}';
+    final error = _error;
     final canContinue = _stage != 0 || _addressComplete;
-    return AdaptivePage(
-      title: 'Checkout',
-      bottom: Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-        color: Colors.white,
-        child: SafeArea(
-          top: false,
-          child: Row(
-            children: [
-              if (_stage > 0) ...[
-                if (usesCupertino(context))
-                  CupertinoButton(
-                    onPressed: _busy ? null : () => setState(() => _stage--),
-                    child: const Text('Back'),
-                  )
-                else
-                  TextButton(
-                    onPressed: _busy ? null : () => setState(() => _stage--),
-                    child: const Text('Back'),
-                  ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: AdaptivePrimaryButton(
-                  label: label,
-                  onPressed: _busy || !canContinue
-                      ? null
-                      : _stage < 2
-                      ? () => setState(() => _stage++)
-                      : _pay,
+    return PopScope(
+      // Leaving while the payment runs would lose its result.
+      canPop: !_busy,
+      child: AdaptivePage(
+        title: 'Checkout',
+        bottom: Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+          color: Colors.white,
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (error != null) _errorBox(error),
+                Row(
+                  children: [
+                    // A placed order can no longer be changed here.
+                    if (_stage > 0 && _pendingOrder == null) ...[
+                      if (usesCupertino(context))
+                        CupertinoButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() => _stage--),
+                          child: const Text('Back'),
+                        )
+                      else
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() => _stage--),
+                          child: const Text('Back'),
+                        ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: AdaptivePrimaryButton(
+                        label: label,
+                        onPressed: _busy || !canContinue
+                            ? null
+                            : _stage < 2
+                            ? () => setState(() => _stage++)
+                            : _pay,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
+        child: body,
       ),
-      child: body,
+    );
+  }
+
+  /// What went wrong, right above the pay button so that it is never scrolled
+  /// out of sight.
+  Widget _errorBox(String error) {
+    final order = _pendingOrder;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFE0D4),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(error, style: const TextStyle(color: Color(0xFF8A3413))),
+            if (order != null)
+              TextButton(
+                onPressed: _busy ? null : () => _openOrder(order),
+                child: Text('Open order ${order.code}'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -298,46 +338,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         const SizedBox(height: 12),
       ],
       ..._payments.entries.map(
-        (entry) => GestureDetector(
-          onTap: _onlineAvailable || entry.key == 'COD'
-              ? () => setState(() => _chosenPayment = entry.key)
-              : null,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 9),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: _payment == entry.key
-                    ? kJaggery
-                    : const Color(0xFFE0D6C8),
-                width: _payment == entry.key ? 2 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  _payment == entry.key
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_off,
-                  color: kJaggery,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    entry.value,
-                    style: TextStyle(
-                      color: _onlineAvailable || entry.key == 'COD'
-                          ? kInk
-                          : kInkSoft,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        (entry) => _paymentChoice(entry.key, entry.value),
       ),
       const SizedBox(height: 8),
       const Text(
@@ -346,6 +347,50 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ),
     ],
   );
+
+  Widget _paymentChoice(String method, String label) {
+    final isSelected = _payment == method;
+    final isAvailable = _onlineAvailable || method == 'COD';
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      enabled: isAvailable,
+      child: GestureDetector(
+        onTap: isAvailable
+            ? () => setState(() => _chosenPayment = method)
+            : null,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 9),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected ? kJaggery : const Color(0xFFE0D6C8),
+              width: isSelected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isSelected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_off,
+                color: isAvailable ? kJaggery : kInkSoft,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(color: isAvailable ? kInk : kInkSoft),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _reviewStage() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,

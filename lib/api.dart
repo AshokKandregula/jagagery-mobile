@@ -139,6 +139,10 @@ class Order {
   /// True while an online order is unpaid (the server's `payment_due_at`).
   final bool isAwaitingPayment;
 
+  /// True for an order that will be packed: neither unpaid nor cancelled.
+  bool get isConfirmed => !isAwaitingPayment && !isCancelled;
+  bool get isCancelled => status == 'CANCELLED';
+
   Order.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
       code = j['code'] as String,
@@ -172,23 +176,37 @@ class RazorpayCheckout {
       currency = j['currency'] as String;
 }
 
+/// `PaymentStatusEnum` of the contract; [unknown] is a status newer than this app.
+enum PaymentStatus {
+  pending('PENDING'),
+  paid('PAID'),
+  failed('FAILED'),
+  unknown('');
+
+  const PaymentStatus(this.code);
+  final String code;
+
+  static PaymentStatus fromCode(String code) =>
+      values.firstWhere((status) => status.code == code, orElse: () => unknown);
+}
+
 /// What an order owes. [checkout] is set while it can be paid online now.
 class Payment {
   final int id;
-  final String provider;
-  final String status;
+  final bool isCashOnDelivery;
+  final PaymentStatus status;
   final RazorpayCheckout? checkout;
 
   Payment.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
-      provider = j['provider'] as String,
-      status = j['status'] as String,
+      isCashOnDelivery = j['provider'] == 'COD',
+      status = PaymentStatus.fromCode(j['status'] as String),
       checkout = j['checkout'] == null
           ? null
           : RazorpayCheckout.fromJson(j['checkout'] as Map<String, dynamic>);
 
   /// Nothing left for the customer to do: paid, or cash on delivery.
-  bool get isSettled => provider == 'COD' || status == 'PAID';
+  bool get isSettled => isCashOnDelivery || status == PaymentStatus.paid;
 }
 
 /// Razorpay's signed answer, checked by the server.
@@ -336,6 +354,12 @@ class ApiException implements Exception {
   ApiException(this.message);
   @override
   String toString() => message;
+}
+
+/// The server will never take a payment for this order: it has to be placed
+/// again.
+class OrderNotPayableException extends ApiException {
+  OrderNotPayableException(super.message);
 }
 
 class Api {
@@ -512,6 +536,11 @@ class Api {
       headers: _headers(),
       body: jsonEncode({'order': orderId}),
     );
+    if (res.statusCode == 400) {
+      throw OrderNotPayableException(
+        _detail(res, 'This order cannot be paid. Please place it again.'),
+      );
+    }
     if (res.statusCode != 200 && res.statusCode != 201) {
       throw ApiException(
         _detail(res, 'Order saved, but payment could not start.'),

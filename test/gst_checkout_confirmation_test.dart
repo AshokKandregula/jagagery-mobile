@@ -132,7 +132,7 @@ Future<void> _failPayment(
     if (request.url.path == '/api/orders/') {
       return _json({..._orderJson(), 'status': 'PENDING', ...figures}, 201);
     }
-    return _json({'detail': 'Payment could not start.'}, 400);
+    return _json({'detail': 'Payment could not start.'}, 503);
   });
   await http.runWithClient(() async {
     await _goToReview(tester, platform);

@@ -9,7 +9,7 @@ void main() {
       'android/app/src/main/AndroidManifest.xml',
     ).readAsStringSync();
     expect(
-      manifest,
+      manifest.replaceAll(RegExp('<!--.*?-->', dotAll: true), ''),
       contains('<uses-permission android:name="android.permission.INTERNET"/>'),
     );
   });

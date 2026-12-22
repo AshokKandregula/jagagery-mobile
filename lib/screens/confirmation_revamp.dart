@@ -39,6 +39,9 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      // What was loaded before may no longer be true: never show it again if
+      // this load fails.
+      _order = null;
     });
     try {
       final order = await Api.fetchOrder(widget.orderId);
@@ -113,13 +116,21 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
         ),
       );
     } else if (order.isAwaitingPayment) {
-      body = _UnpaidOrder(order: order, window: widget.window, onPaid: _load);
-    } else if (order.status == 'CANCELLED') {
+      body = _UnpaidOrder(
+        order: order,
+        window: widget.window,
+        onChanged: _load,
+      );
+    } else if (order.isCancelled) {
       body = _OrderNotice(
         title: 'Order cancelled',
         code: order.code,
         text:
             'This order will not be packed. If money left your account for it, the mill will refund it.',
+        action: AdaptivePrimaryButton(
+          label: 'Shop this harvest',
+          onPressed: () => _backToShop(context),
+        ),
       );
     } else {
       body = ListView(
@@ -200,12 +211,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
       );
     }
     return AdaptivePage(
-      title:
-          order == null ||
-              order.isAwaitingPayment ||
-              order.status == 'CANCELLED'
-          ? 'Your order'
-          : 'Thank you',
+      title: order?.isConfirmed ?? false ? 'Thank you' : 'Your order',
       automaticallyImplyLeading: false,
       child: body,
     );
@@ -272,6 +278,9 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
   }
 }
 
+void _backToShop(BuildContext context) =>
+    Navigator.of(context).popUntil((route) => route.isFirst);
+
 /// An order that is not confirmed: a heading, its code, what it means and,
 /// if there is something to do, [action].
 class _OrderNotice extends StatelessWidget {
@@ -288,33 +297,35 @@ class _OrderNotice extends StatelessWidget {
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
-    children: [
-      Text(
-        title,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 27,
-          fontWeight: FontWeight.w700,
-          color: kInk,
+  Widget build(BuildContext context) => SafeArea(
+    child: ListView(
+      padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
+      children: [
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.w700,
+            color: kInk,
+          ),
         ),
-      ),
-      const SizedBox(height: 4),
-      Text(
-        code,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: kAmber, fontWeight: FontWeight.w700),
-      ),
-      const SizedBox(height: 12),
-      Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: kInkSoft),
-      ),
-      const SizedBox(height: 20),
-      ?action,
-    ],
+        const SizedBox(height: 4),
+        Text(
+          code,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: kJaggery, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: kInkSoft),
+        ),
+        const SizedBox(height: 20),
+        ?action,
+      ],
+    ),
   );
 }
 
@@ -322,12 +333,12 @@ class _UnpaidOrder extends StatefulWidget {
   const _UnpaidOrder({
     required this.order,
     required this.window,
-    required this.onPaid,
+    required this.onChanged,
   });
 
   final Order order;
   final CheckoutWindow window;
-  final Future<void> Function() onPaid;
+  final Future<void> Function() onChanged;
 
   @override
   State<_UnpaidOrder> createState() => _UnpaidOrderState();
@@ -344,16 +355,22 @@ class _UnpaidOrderState extends State<_UnpaidOrder> {
     });
     try {
       await payForOrder(widget.order, widget.window);
-      await widget.onPaid();
-    } catch (error) {
-      if (!mounted) return;
-      setState(
-        () => _error = error is ApiException
-            ? error.message
-            : 'We could not reach the server. Try again in a minute.',
-      );
+      await widget.onChanged();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+      await _refresh();
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The order's time may have run out meanwhile: then the page must say so.
+  Future<void> _refresh() async {
+    try {
+      final order = await Api.fetchOrder(widget.order.id);
+      if (!order.isAwaitingPayment) await widget.onChanged();
+    } on Exception {
+      // The message already shown stands.
     }
   }
 
@@ -363,8 +380,7 @@ class _UnpaidOrderState extends State<_UnpaidOrder> {
     return _OrderNotice(
       title: 'Payment not finished',
       code: widget.order.code,
-      text:
-          'Your packs are held for you. The mill starts packing once the payment arrives.',
+      text: 'The mill starts packing once the payment arrives.',
       action: Column(
         children: [
           if (error != null) ...[
@@ -386,6 +402,11 @@ class _UnpaidOrderState extends State<_UnpaidOrder> {
                 ? 'Waiting for the payment…'
                 : 'Pay now · ₹${widget.order.total}',
             onPressed: _busy ? null : _pay,
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _busy ? null : () => _backToShop(context),
+            child: const Text('Shop this harvest'),
           ),
         ],
       ),
