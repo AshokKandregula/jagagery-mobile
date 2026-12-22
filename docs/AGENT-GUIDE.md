@@ -111,6 +111,22 @@ flutter test      # must pass
 flutter run       # on a device/emulator
 ```
 
+### Reference images (goldens)
+
+- `test/goldens/key_screens_test.dart` compares the key screens (catalog,
+  product detail and tracking on Android and iOS, the bag with a pack and
+  empty) with the images in `test/goldens/references/`. They pin layout,
+  colour and spacing; text renders as blocks in tests.
+- **References are made on Linux** (CI runs Linux): `flutter test
+  --update-goldens test/goldens`, then look at every changed image before
+  committing it. Never update them on Windows or macOS.
+- On Linux the match is exact. Elsewhere `test/goldens/flutter_test_config.dart`
+  allows 0.5% of the pixels to differ, for font and anti-aliasing differences.
+  A local pass off Linux is not proof; only the Linux CI run is, and
+  `--update-goldens` refuses to run there.
+- A visible change updates its references in the same PR; the reviewer looks
+  at the new images.
+
 ## Definition of done
 
 1. `flutter analyze` reports no issues.
