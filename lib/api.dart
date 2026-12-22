@@ -133,6 +133,12 @@ class Order {
   final List<OrderItem> items;
   final String reservedKg;
 
+  /// `UPI`, `CARD`, `NETBANKING` or `COD`; empty from an older backend.
+  final String paymentMethod;
+
+  /// True while an online order is unpaid (the server's `payment_due_at`).
+  final bool isAwaitingPayment;
+
   Order.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
       code = j['code'] as String,
@@ -144,9 +150,57 @@ class Order {
       tax = (j['tax'] ?? '0.00') as String,
       total = j['total'] as String,
       reservedKg = (j['reserved_kg'] ?? '0.00') as String,
+      paymentMethod = (j['payment_method'] ?? '') as String,
+      isAwaitingPayment = j['payment_due_at'] != null,
       items = ((j['items'] ?? []) as List)
           .map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
           .toList();
+}
+
+/// What Razorpay's window needs, as the server prepared it. The amount is the
+/// server's, in whole paise, and is only passed on.
+class RazorpayCheckout {
+  final String keyId;
+  final String razorpayOrderId;
+  final int amountPaise;
+  final String currency;
+
+  RazorpayCheckout.fromJson(Map<String, dynamic> j)
+    : keyId = j['key_id'] as String,
+      razorpayOrderId = j['razorpay_order_id'] as String,
+      amountPaise = j['amount_paise'] as int,
+      currency = j['currency'] as String;
+}
+
+/// What an order owes. [checkout] is set while it can be paid online now.
+class Payment {
+  final int id;
+  final String provider;
+  final String status;
+  final RazorpayCheckout? checkout;
+
+  Payment.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as int,
+      provider = j['provider'] as String,
+      status = j['status'] as String,
+      checkout = j['checkout'] == null
+          ? null
+          : RazorpayCheckout.fromJson(j['checkout'] as Map<String, dynamic>);
+
+  /// Nothing left for the customer to do: paid, or cash on delivery.
+  bool get isSettled => provider == 'COD' || status == 'PAID';
+}
+
+/// Razorpay's signed answer, checked by the server.
+class PaymentProof {
+  const PaymentProof({required this.paymentId, required this.signature});
+  final String paymentId;
+  final String signature;
+
+  Map<String, dynamic> toJson() => {
+    'razorpay_payment_id': paymentId,
+    'razorpay_signature': signature,
+  };
 }
 
 /// One stop in a parcel's journey.
@@ -441,30 +495,41 @@ class Api {
     return Certificate.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  static Future<int> startPayment(int orderId) async {
+  /// `GET /api/payments/options/`: whether online payment works at all.
+  static Future<bool> isOnlinePaymentAvailable() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/payments/options/'));
+    if (res.statusCode != 200) {
+      throw ApiException('Payment options failed: ${res.statusCode}');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return data['is_online_available'] as bool;
+  }
+
+  /// `POST /api/payments/`: start paying, or pay again for the same order.
+  static Future<Payment> startPayment(int orderId) async {
     final res = await http.post(
       Uri.parse('$baseUrl/api/payments/'),
       headers: _headers(),
       body: jsonEncode({'order': orderId}),
     );
-    if (res.statusCode != 201) {
+    if (res.statusCode != 200 && res.statusCode != 201) {
       throw ApiException(
         _detail(res, 'Order saved, but payment could not start.'),
       );
     }
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final id = data['id'] as int;
-    if (data['provider'] != 'COD') {
-      final confirmed = await http.post(
-        Uri.parse('$baseUrl/api/payments/$id/confirm/'),
-        headers: _headers(),
-      );
-      if (confirmed.statusCode != 200) {
-        throw ApiException(
-          _detail(confirmed, 'Payment confirmation is pending.'),
-        );
-      }
+    return Payment.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// `POST /api/payments/{id}/confirm/`: hand in Razorpay's proof.
+  static Future<Payment> confirmPayment(int id, PaymentProof proof) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/payments/$id/confirm/'),
+      headers: _headers(),
+      body: jsonEncode(proof.toJson()),
+    );
+    if (res.statusCode != 200) {
+      throw ApiException(_detail(res, 'Payment confirmation is pending.'));
     }
-    return id;
+    return Payment.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 }

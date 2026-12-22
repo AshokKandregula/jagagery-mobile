@@ -1,0 +1,249 @@
+import 'dart:convert';
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:jagagery_mobile/adaptive.dart';
+import 'package:jagagery_mobile/api.dart';
+import 'package:jagagery_mobile/cart.dart';
+import 'package:jagagery_mobile/payments.dart';
+import 'package:jagagery_mobile/screens/checkout.dart';
+import 'package:jagagery_mobile/screens/confirmation.dart';
+
+import 'fake_checkout_window.dart';
+
+Map<String, dynamic> _order({
+  String status = 'PENDING',
+  String? due = '2026-12-01T10:15:00+05:30',
+}) => {
+  'id': 7,
+  'code': 'VAJ-7',
+  'status': status,
+  'payment_method': 'UPI',
+  'payment_due_at': due,
+  'subtotal': '360.00',
+  'discount': '0.00',
+  'shipping': '49.00',
+  'tax': '18.00',
+  'total': '427.00',
+  'items': <Object>[],
+};
+
+/// A small server: one order, unpaid until its payment is confirmed.
+class _Server {
+  bool isOnlineAvailable = true;
+  Map<String, dynamic> order = _order();
+  final List<String> calls = [];
+  Object? orderBody;
+
+  http.Client get client => MockClient((request) async {
+    final path = request.url.path;
+    calls.add('${request.method} $path');
+    if (path == '/api/payments/options/') {
+      return _json({'is_online_available': isOnlineAvailable});
+    }
+    if (request.method == 'POST' && path == '/api/orders/') {
+      orderBody = jsonDecode(request.body);
+      return _json(order, 201);
+    }
+    if (path == '/api/payments/') {
+      return _json({
+        'id': 3,
+        'provider': isOnlineAvailable ? 'RAZORPAY' : 'COD',
+        'status': 'PENDING',
+        'checkout': {
+          'key_id': 'test-key-id',
+          'razorpay_order_id': 'order_1',
+          'amount_paise': 42700,
+          'currency': 'INR',
+        },
+      }, 201);
+    }
+    if (path == '/api/payments/3/confirm/') {
+      order = _order(due: null);
+      return _json({'id': 3, 'provider': 'RAZORPAY', 'status': 'PAID'});
+    }
+    return _json(order);
+  });
+
+  static http.Response _json(Object body, [int status = 200]) => http.Response(
+    jsonEncode(body),
+    status,
+    headers: {'content-type': 'application/json; charset=utf-8'},
+  );
+}
+
+Widget _host(TargetPlatform platform, Widget child) => PlatformScope(
+  platform: platform,
+  child: platform == TargetPlatform.iOS
+      ? CupertinoApp(home: child)
+      : MaterialApp(home: child),
+);
+
+void _useSize(WidgetTester tester, TargetPlatform platform) {
+  tester.view.physicalSize = platform == TargetPlatform.iOS
+      ? const Size(390, 844)
+      : const Size(412, 915);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+Future<void> _goToPayment(
+  WidgetTester tester,
+  TargetPlatform platform,
+  CheckoutWindow window,
+) async {
+  await tester.pumpWidget(_host(platform, CheckoutScreen(window: window)));
+  await tester.pumpAndSettle();
+  final fields = find.byType(
+    platform == TargetPlatform.iOS ? CupertinoTextField : TextField,
+  );
+  for (final (index, text) in [
+    'Test Customer',
+    '9000000001',
+    '1 Test Street',
+    'Testpur',
+    '531001',
+  ].indexed) {
+    await tester.enterText(fields.at(index), text);
+  }
+  await tester.pump();
+  await tester.tap(find.text('Continue to Payment'));
+  await tester.pump();
+}
+
+void main() {
+  setUp(() {
+    Api.baseUrlOverride = 'http://api.test';
+    Api.authToken = 'test-token';
+    cart.clear();
+    final product = Product.fromJson({
+      'id': 1,
+      'name': 'Jaggery',
+      'gst_rate': '5.00',
+      'variants': [
+        {
+          'id': 1,
+          'pack_size_grams': 500,
+          'price': '180.00',
+          'is_available': true,
+          'available_quantity': 20,
+        },
+      ],
+    });
+    cart.addVariant(product, product.variants.first, quantity: 2);
+  });
+  tearDown(() {
+    cart.clear();
+    Api.baseUrlOverride = null;
+    Api.authToken = null;
+  });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      '${platform.name}: a closed payment keeps the bag, and the retry pays the same order',
+      (tester) async {
+        _useSize(tester, platform);
+        final server = _Server();
+        final window = FakeCheckoutWindow.closed();
+        await http.runWithClient(() async {
+          await _goToPayment(tester, platform, window);
+          await tester.tap(find.text('Continue to Review'));
+          await tester.pump();
+          await tester.tap(find.text('Pay ₹427'));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('The payment was not finished.'),
+            findsOneWidget,
+          );
+          expect(cart.items, hasLength(1));
+
+          window.ending = FakeCheckoutWindow.paid().ending;
+          await tester.tap(find.text('Retry payment for VAJ-7'));
+          await tester.pumpAndSettle();
+          expect(find.text('Order confirmed'), findsOneWidget);
+          expect(cart.items, isEmpty);
+          expect(
+            server.calls.where((call) => call == 'POST /api/orders/'),
+            hasLength(1),
+          );
+          expect(window.opened, hasLength(2));
+        }, () => server.client);
+      },
+    );
+
+    testWidgets(
+      '${platform.name}: without online payment only cash on delivery can be chosen',
+      (tester) async {
+        _useSize(tester, platform);
+        final server = _Server()
+          ..isOnlineAvailable = false
+          ..order = _order(due: null);
+        final window = FakeCheckoutWindow.paid();
+        await http.runWithClient(() async {
+          await _goToPayment(tester, platform, window);
+          expect(find.text(onlineNotAvailable), findsOneWidget);
+          await tester.tap(find.text('Credit or debit card'));
+          await tester.pump();
+          await tester.tap(find.text('Continue to Review'));
+          await tester.pump();
+          await tester.tap(find.text('Pay ₹427'));
+          await tester.pumpAndSettle();
+          expect(
+            (server.orderBody! as Map<String, dynamic>)['payment_method'],
+            'COD',
+          );
+          expect(window.opened, isEmpty);
+        }, () => server.client);
+      },
+    );
+
+    testWidgets(
+      '${platform.name}: an unpaid order is not called confirmed and can be paid from its page',
+      (tester) async {
+        _useSize(tester, platform);
+        final server = _Server();
+        final window = FakeCheckoutWindow.closed('Declined.');
+        await http.runWithClient(() async {
+          await tester.pumpWidget(
+            _host(platform, ConfirmationScreen(orderId: 7, window: window)),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Payment not finished'), findsOneWidget);
+          expect(find.text('Order confirmed'), findsNothing);
+          expect(find.text('Total paid'), findsNothing);
+
+          await tester.tap(find.text('Pay now · ₹427.00'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('Declined. You can pay again for the same order.'),
+            findsOneWidget,
+          );
+
+          window.ending = FakeCheckoutWindow.paid().ending;
+          await tester.tap(find.text('Pay now · ₹427.00'));
+          await tester.pumpAndSettle();
+          expect(find.text('Order confirmed'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }, () => server.client);
+      },
+    );
+
+    testWidgets('${platform.name}: a cancelled order says so', (tester) async {
+      _useSize(tester, platform);
+      final server = _Server()..order = _order(status: 'CANCELLED', due: null);
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          _host(platform, const ConfirmationScreen(orderId: 7)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Order cancelled'), findsOneWidget);
+        expect(find.text('Order confirmed'), findsNothing);
+        expect(find.textContaining('Pay now'), findsNothing);
+      }, () => server.client);
+    });
+  }
+}

@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import '../adaptive.dart';
 import '../api.dart';
 import '../cart.dart';
+import '../payments.dart';
+import '../razorpay_window.dart';
 import '../theme.dart';
 import 'account.dart';
 import 'confirmation.dart';
 
 class CheckoutScreen extends StatefulWidget {
-  const CheckoutScreen({super.key});
+  const CheckoutScreen({super.key, this.window = const RazorpayWindow()});
+
+  final CheckoutWindow window;
 
   @override
   State<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -24,7 +28,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _state = TextEditingController(text: 'Andhra Pradesh');
   final _coupon = TextEditingController();
   int _stage = 0;
-  String _payment = 'UPI';
+  String _chosenPayment = 'UPI';
+  bool _onlineAvailable = true;
   bool _busy = false;
   String? _error;
   Order? _pendingOrder;
@@ -36,6 +41,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     'NETBANKING': 'Net banking',
     'COD': 'Cash on delivery',
   };
+
+  String get _payment => _onlineAvailable ? _chosenPayment : 'COD';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPaymentOptions();
+  }
+
+  Future<void> _loadPaymentOptions() async {
+    try {
+      final available = await Api.isOnlinePaymentAvailable();
+      if (mounted) setState(() => _onlineAvailable = available);
+    } on Exception {
+      // Keep offering it: starting the payment gives the server's answer.
+    }
+  }
 
   @override
   void dispose() {
@@ -88,12 +110,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             paymentMethod: _payment,
           );
       _pendingOrder = order;
-      await Api.startPayment(order.id);
+      await payForOrder(order, widget.window);
       cart.clear();
       if (mounted) {
         await adaptiveReplace<void, void>(
           context,
-          ConfirmationScreen(orderId: order.id),
+          ConfirmationScreen(orderId: order.id, window: widget.window),
         );
       }
     } catch (error) {
@@ -271,9 +293,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         ),
       ),
       const SizedBox(height: 12),
+      if (!_onlineAvailable) ...[
+        const Text(onlineNotAvailable, style: TextStyle(color: kInk)),
+        const SizedBox(height: 12),
+      ],
       ..._payments.entries.map(
         (entry) => GestureDetector(
-          onTap: () => setState(() => _payment = entry.key),
+          onTap: _onlineAvailable || entry.key == 'COD'
+              ? () => setState(() => _chosenPayment = entry.key)
+              : null,
           child: Container(
             margin: const EdgeInsets.only(bottom: 9),
             padding: const EdgeInsets.all(14),
@@ -297,7 +325,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(entry.value, style: const TextStyle(color: kInk)),
+                  child: Text(
+                    entry.value,
+                    style: TextStyle(
+                      color: _onlineAvailable || entry.key == 'COD'
+                          ? kInk
+                          : kInkSoft,
+                    ),
+                  ),
                 ),
               ],
             ),
