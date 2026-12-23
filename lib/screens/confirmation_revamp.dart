@@ -4,12 +4,21 @@ import 'package:flutter/services.dart';
 
 import '../adaptive.dart';
 import '../api.dart';
+import '../cart.dart';
+import '../payments.dart';
+import '../razorpay_window.dart';
 import '../theme.dart';
 import 'tracking.dart';
 
 class ConfirmationScreen extends StatefulWidget {
-  const ConfirmationScreen({super.key, required this.orderId});
+  const ConfirmationScreen({
+    super.key,
+    required this.orderId,
+    this.window = const RazorpayWindow(),
+  });
+
   final int orderId;
+  final CheckoutWindow window;
 
   @override
   State<ConfirmationScreen> createState() => _ConfirmationScreenState();
@@ -31,9 +40,15 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      // What was loaded before may no longer be true: never show it again if
+      // this load fails.
+      _order = null;
     });
     try {
       final order = await Api.fetchOrder(widget.orderId);
+      // However the payment became known, the bag this order was made from must
+      // not be bought twice.
+      if (order.isConfirmed && isBagOfOrder(cart.items, order)) cart.clear();
       Certificate? certificate;
       final lots = order.items.map((item) => item.lotCode).whereType<String>();
       if (lots.isNotEmpty) {
@@ -100,8 +115,29 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
               Text(_error ?? 'Order not found.', textAlign: TextAlign.center),
               const SizedBox(height: 12),
               AdaptivePrimaryButton(label: 'Retry', onPressed: _load),
+              TextButton(
+                onPressed: () => _close(context),
+                child: const Text('Close'),
+              ),
             ],
           ),
+        ),
+      );
+    } else if (order.isAwaitingPayment) {
+      body = _UnpaidOrder(
+        order: order,
+        window: widget.window,
+        onChanged: _load,
+      );
+    } else if (order.isCancelled) {
+      body = _OrderNotice(
+        title: 'Order cancelled',
+        code: order.code,
+        text:
+            'This order will not be packed. If money left your account for it, the mill will refund it.',
+        action: AdaptivePrimaryButton(
+          label: 'Close',
+          onPressed: () => _close(context),
         ),
       );
     } else {
@@ -183,7 +219,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
       );
     }
     return AdaptivePage(
-      title: 'Thank you',
+      title: order?.isConfirmed ?? false ? 'Thank you' : 'Your order',
       automaticallyImplyLeading: false,
       child: body,
     );
@@ -243,6 +279,142 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
           Expanded(child: Text(label, style: style)),
           Flexible(
             child: Text(value, textAlign: TextAlign.right, style: style),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+void _close(BuildContext context) =>
+    Navigator.of(context).popUntil((route) => route.isFirst);
+
+/// An order that is not confirmed: a heading, its code, what it means and,
+/// if there is something to do, [action].
+class _OrderNotice extends StatelessWidget {
+  const _OrderNotice({
+    required this.title,
+    required this.code,
+    required this.text,
+    this.action,
+  });
+
+  final String title;
+  final String code;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    child: ListView(
+      padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
+      children: [
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 27,
+            fontWeight: FontWeight.w700,
+            color: kInk,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          code,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: kJaggery, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: kInkSoft),
+        ),
+        const SizedBox(height: 20),
+        ?action,
+      ],
+    ),
+  );
+}
+
+class _UnpaidOrder extends StatefulWidget {
+  const _UnpaidOrder({
+    required this.order,
+    required this.window,
+    required this.onChanged,
+  });
+
+  final Order order;
+  final CheckoutWindow window;
+  final Future<void> Function() onChanged;
+
+  @override
+  State<_UnpaidOrder> createState() => _UnpaidOrderState();
+}
+
+class _UnpaidOrderState extends State<_UnpaidOrder> {
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _pay() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await payForOrder(widget.order, widget.window);
+      await widget.onChanged();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The order's time may have run out meanwhile: then the page must say so.
+  Future<void> _refresh() async {
+    try {
+      final order = await Api.fetchOrder(widget.order.id);
+      if (!order.isAwaitingPayment) await widget.onChanged();
+    } on Exception {
+      // The message already shown stands.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final error = _error;
+    return _OrderNotice(
+      title: 'Payment not finished',
+      code: widget.order.code,
+      text: 'The mill starts packing once the payment arrives.',
+      action: Column(
+        children: [
+          if (error != null) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: kJaggery,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          AdaptivePrimaryButton(
+            label: _busy
+                ? 'Waiting for the payment…'
+                : 'Pay now · ₹${widget.order.total}',
+            onPressed: _busy ? null : _pay,
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _busy ? null : () => _close(context),
+            child: const Text('Close'),
           ),
         ],
       ),

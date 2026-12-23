@@ -6,7 +6,8 @@
 > (GitHub fills it in on every new PR).
 
 **Role:** Customer mobile app. **Consumes** the API contract. Platform-adaptive (iOS/Android).
-**Stack:** Flutter 3.32.8 (stable) / Dart 3.8.1. Runtime dependencies: `http` and `cupertino_icons`.
+**Stack:** Flutter 3.32.8 (stable) / Dart 3.8.1. Runtime dependencies: `http`, `cupertino_icons` and
+`razorpay_flutter` (only in `lib/razorpay_window.dart`; tests use `test/fake_checkout_window.dart`).
 Tests: `flutter_test`. Lints: `flutter_lints` 5.
 
 > Project-wide rules, the API contract (`../jagagery/contract/openapi.yaml`) and

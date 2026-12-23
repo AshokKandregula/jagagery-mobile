@@ -97,6 +97,9 @@ class Product {
 /// One line on a placed order (price snapshotted server-side).
 class OrderItem {
   final int id;
+
+  /// The pack that was bought; null from an older backend.
+  final int? variantId;
   final String productName;
   final String? variantSku;
   final int quantity;
@@ -107,6 +110,7 @@ class OrderItem {
 
   OrderItem.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
+      variantId = j['variant'] as int?,
       productName = (j['product_name'] ?? '') as String,
       variantSku = j['variant_sku'] as String?,
       quantity = j['quantity'] as int,
@@ -133,6 +137,16 @@ class Order {
   final List<OrderItem> items;
   final String reservedKg;
 
+  /// `UPI`, `CARD`, `NETBANKING` or `COD`; empty from an older backend.
+  final String paymentMethod;
+
+  /// True while an online order is unpaid (the server's `payment_due_at`).
+  final bool isAwaitingPayment;
+
+  /// True for an order that will be packed: neither unpaid nor cancelled.
+  bool get isConfirmed => !isAwaitingPayment && !isCancelled;
+  bool get isCancelled => status == 'CANCELLED';
+
   Order.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
       code = j['code'] as String,
@@ -144,9 +158,71 @@ class Order {
       tax = (j['tax'] ?? '0.00') as String,
       total = j['total'] as String,
       reservedKg = (j['reserved_kg'] ?? '0.00') as String,
+      paymentMethod = (j['payment_method'] ?? '') as String,
+      isAwaitingPayment = j['payment_due_at'] != null,
       items = ((j['items'] ?? []) as List)
           .map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
           .toList();
+}
+
+/// What Razorpay's window needs, as the server prepared it. The amount is the
+/// server's, in whole paise, and is only passed on.
+class RazorpayCheckout {
+  final String keyId;
+  final String razorpayOrderId;
+  final int amountPaise;
+  final String currency;
+
+  RazorpayCheckout.fromJson(Map<String, dynamic> j)
+    : keyId = j['key_id'] as String,
+      razorpayOrderId = j['razorpay_order_id'] as String,
+      amountPaise = j['amount_paise'] as int,
+      currency = j['currency'] as String;
+}
+
+/// `PaymentStatusEnum` of the contract; [unknown] is a status newer than this app.
+enum PaymentStatus {
+  pending('PENDING'),
+  paid('PAID'),
+  failed('FAILED'),
+  unknown('');
+
+  const PaymentStatus(this.code);
+  final String code;
+
+  static PaymentStatus fromCode(String code) =>
+      values.firstWhere((status) => status.code == code, orElse: () => unknown);
+}
+
+/// What an order owes. [checkout] is set while it can be paid online now.
+class Payment {
+  final int id;
+  final bool isCashOnDelivery;
+  final PaymentStatus status;
+  final RazorpayCheckout? checkout;
+
+  Payment.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as int,
+      isCashOnDelivery = j['provider'] == 'COD',
+      status = PaymentStatus.fromCode(j['status'] as String),
+      checkout = j['checkout'] == null
+          ? null
+          : RazorpayCheckout.fromJson(j['checkout'] as Map<String, dynamic>);
+
+  /// Nothing left for the customer to do: paid, or cash on delivery.
+  bool get isSettled => isCashOnDelivery || status == PaymentStatus.paid;
+}
+
+/// Razorpay's signed answer, checked by the server.
+class PaymentProof {
+  const PaymentProof({required this.paymentId, required this.signature});
+  final String paymentId;
+  final String signature;
+
+  Map<String, dynamic> toJson() => {
+    'razorpay_payment_id': paymentId,
+    'razorpay_signature': signature,
+  };
 }
 
 /// One stop in a parcel's journey.
@@ -284,6 +360,20 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// The shop could not be reached: whether the request arrived is unknown.
+class ConnectionException extends ApiException {
+  ConnectionException([
+    super.message =
+        'We could not reach the shop. Check your connection and try again.',
+  ]);
+}
+
+/// The server will never take a payment for this order: it has to be placed
+/// again.
+class OrderNotPayableException extends ApiException {
+  OrderNotPayableException(super.message);
+}
+
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
   static String? authToken;
@@ -299,10 +389,24 @@ class Api {
     return 'http://localhost:8000';
   }
 
+  /// A phone coming back from a UPI app may hold a dead connection.
+  static const _patience = Duration(seconds: 30);
+
   static Map<String, String> _headers() => {
     'Content-Type': 'application/json',
     if (authToken != null) 'Authorization': 'Token $authToken',
   };
+
+  /// Sends a request; a lost connection becomes words instead of an address.
+  static Future<http.Response> _reach(Future<http.Response> request) async {
+    try {
+      return await request;
+    } on ApiException {
+      rethrow;
+    } on Exception {
+      throw ConnectionException();
+    }
+  }
 
   static String _detail(http.Response res, String fallback) {
     try {
@@ -388,16 +492,26 @@ class Api {
     String? coupon,
     String paymentMethod = 'UPI',
   }) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/orders/'),
-      headers: _headers(),
-      body: jsonEncode({
-        'items': items,
-        'address': address.toJson(),
-        if (coupon != null && coupon.isNotEmpty) 'coupon': coupon,
-        'payment_method': paymentMethod,
-      }),
-    );
+    final http.Response res;
+    try {
+      res = await _reach(
+        http.post(
+          Uri.parse('$baseUrl/api/orders/'),
+          headers: _headers(),
+          body: jsonEncode({
+            'items': items,
+            'address': address.toJson(),
+            if (coupon != null && coupon.isNotEmpty) 'coupon': coupon,
+            'payment_method': paymentMethod,
+          }),
+        ),
+      );
+    } on ConnectionException {
+      // Trying again could place a second order.
+      throw ConnectionException(
+        'We did not hear back, so your order may already be placed. Ask the mill before ordering again.',
+      );
+    }
     if (res.statusCode == 401) {
       throw ApiException('Please sign in to place your order.');
     }
@@ -408,9 +522,8 @@ class Api {
   }
 
   static Future<Order> fetchOrder(int id) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/api/orders/$id/'),
-      headers: _headers(),
+    final res = await _reach(
+      http.get(Uri.parse('$baseUrl/api/orders/$id/'), headers: _headers()),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'Could not load the order.'));
@@ -441,30 +554,54 @@ class Api {
     return Certificate.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  static Future<int> startPayment(int orderId) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/payments/'),
-      headers: _headers(),
-      body: jsonEncode({'order': orderId}),
+  /// `GET /api/payments/options/`: whether online payment works at all.
+  static Future<bool> isOnlinePaymentAvailable() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/payments/options/'));
+    if (res.statusCode != 200) {
+      throw ApiException('Payment options failed: ${res.statusCode}');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return data['is_online_available'] as bool;
+  }
+
+  /// `POST /api/payments/`: start paying, or pay again for the same order.
+  static Future<Payment> startPayment(int orderId) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/payments/'),
+            headers: _headers(),
+            body: jsonEncode({'order': orderId}),
+          )
+          .timeout(_patience),
     );
-    if (res.statusCode != 201) {
+    if (res.statusCode == 400) {
+      throw OrderNotPayableException(
+        _detail(res, 'This order cannot be paid. Please place it again.'),
+      );
+    }
+    if (res.statusCode != 200 && res.statusCode != 201) {
       throw ApiException(
         _detail(res, 'Order saved, but payment could not start.'),
       );
     }
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final id = data['id'] as int;
-    if (data['provider'] != 'COD') {
-      final confirmed = await http.post(
-        Uri.parse('$baseUrl/api/payments/$id/confirm/'),
-        headers: _headers(),
-      );
-      if (confirmed.statusCode != 200) {
-        throw ApiException(
-          _detail(confirmed, 'Payment confirmation is pending.'),
-        );
-      }
+    return Payment.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// `POST /api/payments/{id}/confirm/`: hand in Razorpay's proof.
+  static Future<Payment> confirmPayment(int id, PaymentProof proof) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/payments/$id/confirm/'),
+            headers: _headers(),
+            body: jsonEncode(proof.toJson()),
+          )
+          .timeout(_patience),
+    );
+    if (res.statusCode != 200) {
+      throw ApiException(_detail(res, 'Payment confirmation is pending.'));
     }
-    return id;
+    return Payment.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 }

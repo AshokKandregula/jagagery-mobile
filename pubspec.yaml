@@ -38,6 +38,11 @@ dependencies:
   # HTTP client for calling the Django API.
   http: ^1.2.2
 
+  # Razorpay's payment window (UPI apps, cards, net banking). Used only by
+  # lib/razorpay_window.dart. This pins the Dart side; the plugin itself asks for the
+  # newest 1.6.x of Razorpay's Android code and an unpinned iOS pod.
+  razorpay_flutter: 1.4.7
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

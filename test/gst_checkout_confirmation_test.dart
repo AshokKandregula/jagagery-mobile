@@ -132,7 +132,7 @@ Future<void> _failPayment(
     if (request.url.path == '/api/orders/') {
       return _json({..._orderJson(), 'status': 'PENDING', ...figures}, 201);
     }
-    return _json({'detail': 'Payment could not start.'}, 400);
+    return _json({'detail': 'Payment could not start.'}, 503);
   });
   await http.runWithClient(() async {
     await _goToReview(tester, platform);
@@ -281,14 +281,21 @@ void main() {
         final orderBodies = <Object?>[];
         final client = MockClient((request) async {
           final path = request.url.path;
+          if (path == '/api/payments/options/') {
+            return _json({'is_online_available': true}, 200);
+          }
           if (request.method == 'POST' && path == '/api/orders/') {
             orderBodies.add(jsonDecode(request.body));
             return _json(_orderJson(tax: '18.00'), 201);
           }
           if (path == '/api/payments/') {
-            return _json({'id': 3, 'provider': 'UPI'}, 201);
+            return _json({
+              'id': 3,
+              'provider': 'RAZORPAY',
+              'status': 'PAID',
+              'checkout': null,
+            }, 201);
           }
-          if (path == '/api/payments/3/confirm/') return _json({}, 200);
           return _json(_orderJson(tax: '18.00'), 200);
         });
 
