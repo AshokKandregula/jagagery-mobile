@@ -192,14 +192,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   product.subtitle,
                   style: const TextStyle(color: kInkSoft, fontSize: 15),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  '★ ${product.rating} · ${product.reviewCount} verified reviews',
-                  style: const TextStyle(
-                    color: kAmber,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
                 const SizedBox(height: 16),
                 Text(
                   product.description,
@@ -216,44 +208,43 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 const SizedBox(height: 10),
                 _variantPicker(context, product),
-                const SizedBox(height: 20),
-                const Text(
-                  'Good for',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: kInk,
+                if (product.useCases.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Good for',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: kInk,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children:
-                      (product.useCases.isEmpty
-                              ? ['Chai', 'Cooking', 'Daily use']
-                              : product.useCases)
-                          .map(
-                            (use) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFE4B2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                use,
-                                style: const TextStyle(
-                                  color: kJaggery,
-                                  fontSize: 12,
-                                ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: product.useCases
+                        .map(
+                          (use) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFE4B2),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              use,
+                              style: const TextStyle(
+                                color: kJaggery,
+                                fontSize: 12,
                               ),
                             ),
-                          )
-                          .toList(),
-                ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
                 const SizedBox(height: 22),
                 _ProofCard(variant: variant),
                 if (!canBuy) ...[
@@ -436,7 +427,12 @@ class _ProofCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.science_outlined, color: kJaggery),
+              Icon(
+                lot?.hasLabReport ?? false
+                    ? Icons.science_outlined
+                    : Icons.inventory_2_outlined,
+                color: kJaggery,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
