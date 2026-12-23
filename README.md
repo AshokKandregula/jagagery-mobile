@@ -11,6 +11,17 @@ flutter run          # pick an iOS simulator or Android emulator
 Backend must be running (`python manage.py runserver`). Base URL is chosen per platform
 in `lib/api.dart` (Android emulator → `10.0.2.2:8000`, iOS sim → `localhost:8000`).
 
+## Settings
+Compiled into the app, so public: never put a secret in one.
+
+| Setting | What it does |
+|---|---|
+| `FSSAI_LICENCE` | The shop's 14-digit FSSAI licence number, shown at the foot of the Shop tab. Not set: no screen mentions a licence. |
+
+```bash
+flutter run --dart-define=FSSAI_LICENCE=<your licence number>   # the same for flutter build
+```
+
 ## What's built (foundation)
 - `lib/api.dart` — typed API client (Product/Variant) hitting the catalog.
 - `lib/main.dart` — adaptive root + Home:

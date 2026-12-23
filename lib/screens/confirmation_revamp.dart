@@ -204,7 +204,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             const _Card(
               title: 'Certificate of origin',
               child: Text(
-                'The certificate will appear when the assigned lot is lab-cleared.',
+                'A certificate shows here only if this lot has a cleared lab report.',
                 style: TextStyle(color: kInkSoft),
               ),
             ),
@@ -257,12 +257,15 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
               ),
           ],
         ),
-        _row('Mill', certificate.mill),
-        _row('Farms', certificate.farms),
+        // A blank value is left out, label and all.
+        if (certificate.mill.isNotEmpty) _row('Mill', certificate.mill),
+        if (certificate.farms.isNotEmpty) _row('Farms', certificate.farms),
         _row('Sulphur', certificate.sulphur),
-        _row('Moisture', '${certificate.moisturePct}%'),
+        if (certificate.moisturePct.isNotEmpty)
+          _row('Moisture', '${certificate.moisturePct}%'),
         _row('Lab', certificate.lab),
-        _row('FSSAI', certificate.fssaiLicence),
+        if (certificate.fssaiLicence.isNotEmpty)
+          _row('FSSAI', certificate.fssaiLicence),
       ],
     ),
   );

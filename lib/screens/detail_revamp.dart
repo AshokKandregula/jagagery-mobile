@@ -192,14 +192,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   product.subtitle,
                   style: const TextStyle(color: kInkSoft, fontSize: 15),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  '★ ${product.rating} · ${product.reviewCount} verified reviews',
-                  style: const TextStyle(
-                    color: kAmber,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
                 const SizedBox(height: 16),
                 Text(
                   product.description,
@@ -436,7 +428,12 @@ class _ProofCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.science_outlined, color: kJaggery),
+              Icon(
+                lot?.hasLabReport ?? false
+                    ? Icons.science_outlined
+                    : Icons.inventory_2_outlined,
+                color: kJaggery,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

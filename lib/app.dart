@@ -23,10 +23,19 @@ CurrentLot? _firstSellableLot(List<Product> products) {
 }
 
 class AnakapalliApp extends StatelessWidget {
-  const AnakapalliApp({super.key, this.platform, this.productLoader});
+  const AnakapalliApp({
+    super.key,
+    this.platform,
+    this.productLoader,
+    this.fssaiLicence = const String.fromEnvironment('FSSAI_LICENCE'),
+  });
 
   final TargetPlatform? platform;
   final ProductLoader? productLoader;
+
+  /// The shop's own FSSAI licence number, a build setting (README, Settings).
+  /// While it is blank no screen mentions a licence.
+  final String fssaiLicence;
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +51,7 @@ class AnakapalliApp extends StatelessWidget {
         ),
         home: PlatformScope(
           platform: target,
-          child: IosHome(productLoader: loader),
+          child: IosHome(productLoader: loader, fssaiLicence: fssaiLicence),
         ),
       );
     }
@@ -56,7 +65,7 @@ class AnakapalliApp extends StatelessWidget {
       ),
       home: PlatformScope(
         platform: target,
-        child: AndroidHome(productLoader: loader),
+        child: AndroidHome(productLoader: loader, fssaiLicence: fssaiLicence),
       ),
     );
   }
@@ -110,8 +119,13 @@ class BagButton extends StatelessWidget {
 }
 
 class IosHome extends StatelessWidget {
-  const IosHome({super.key, required this.productLoader});
+  const IosHome({
+    super.key,
+    required this.productLoader,
+    required this.fssaiLicence,
+  });
   final ProductLoader productLoader;
+  final String fssaiLicence;
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +150,10 @@ class IosHome extends StatelessWidget {
       ),
       tabBuilder: (context, index) => CupertinoTabView(
         builder: (_) => switch (index) {
-          0 => _IosShop(productLoader: productLoader),
+          0 => _IosShop(
+            productLoader: productLoader,
+            fssaiLicence: fssaiLicence,
+          ),
           1 => const TraceLandingScreen(),
           2 => const BagScreen(),
           _ => const AccountScreen(),
@@ -147,8 +164,9 @@ class IosHome extends StatelessWidget {
 }
 
 class _IosShop extends StatefulWidget {
-  const _IosShop({required this.productLoader});
+  const _IosShop({required this.productLoader, required this.fssaiLicence});
   final ProductLoader productLoader;
+  final String fssaiLicence;
 
   @override
   State<_IosShop> createState() => _IosShopState();
@@ -176,7 +194,11 @@ class _IosShopState extends State<_IosShop> {
             trailing: BagButton(dark: true),
           ),
           SliverToBoxAdapter(
-            child: _HomeContent(future: _future, onRetry: _retry),
+            child: _HomeContent(
+              future: _future,
+              onRetry: _retry,
+              fssaiLicence: widget.fssaiLicence,
+            ),
           ),
         ],
       ),
@@ -185,8 +207,13 @@ class _IosShopState extends State<_IosShop> {
 }
 
 class AndroidHome extends StatefulWidget {
-  const AndroidHome({super.key, required this.productLoader});
+  const AndroidHome({
+    super.key,
+    required this.productLoader,
+    required this.fssaiLicence,
+  });
   final ProductLoader productLoader;
+  final String fssaiLicence;
 
   @override
   State<AndroidHome> createState() => _AndroidHomeState();
@@ -218,7 +245,11 @@ class _AndroidHomeState extends State<AndroidHome> {
         index: _index,
         children: [
           SingleChildScrollView(
-            child: _HomeContent(future: _future, onRetry: _retry),
+            child: _HomeContent(
+              future: _future,
+              onRetry: _retry,
+              fssaiLicence: widget.fssaiLicence,
+            ),
           ),
           const TraceLandingScreen(embedded: true),
           const BagScreen(embedded: true),
@@ -249,12 +280,18 @@ class _AndroidHomeState extends State<AndroidHome> {
 }
 
 class _HomeContent extends StatelessWidget {
-  const _HomeContent({required this.future, required this.onRetry});
+  const _HomeContent({
+    required this.future,
+    required this.onRetry,
+    required this.fssaiLicence,
+  });
   final Future<List<Product>> future;
   final VoidCallback onRetry;
+  final String fssaiLicence;
 
   @override
   Widget build(BuildContext context) {
+    final licence = fssaiLicence.trim();
     return FutureBuilder<List<Product>>(
       future: future,
       builder: (context, snap) {
@@ -293,7 +330,7 @@ class _HomeContent extends StatelessWidget {
                   ),
                   SizedBox(height: 8),
                   Text(
-                    'Single-origin jaggery with every lot tested and traceable.',
+                    'Single-origin jaggery with a lot number on every pack.',
                     style: TextStyle(color: Color(0xFFFFEBD0), height: 1.4),
                   ),
                 ],
@@ -309,7 +346,7 @@ class _HomeContent extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.verified_outlined, color: kJaggery),
+                    const Icon(Icons.inventory_2_outlined, color: kJaggery),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -353,12 +390,15 @@ class _HomeContent extends StatelessWidget {
               )
             else
               ...products.map((product) => _ProductTile(product: product)),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 24, 20, 30),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 30),
               child: Text(
-                'Pressed in Anakapalli · Lab checked · Packed at source',
+                [
+                  'Pressed in Anakapalli · Packed at source',
+                  if (licence.isNotEmpty) 'FSSAI licence $licence',
+                ].join('\n'),
                 textAlign: TextAlign.center,
-                style: TextStyle(color: kInkSoft, fontSize: 12),
+                style: const TextStyle(color: kInkSoft, fontSize: 12),
               ),
             ),
           ],
@@ -458,11 +498,6 @@ class _ProductTile extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13, color: kInkSoft),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '★ ${product.rating} (${product.reviewCount})',
-                  style: const TextStyle(fontSize: 12, color: kAmber),
                 ),
                 if (!product.isAvailable) ...[
                   const SizedBox(height: 4),
