@@ -16,7 +16,7 @@ Compiled into the app, so public: never put a secret in one.
 
 | Setting | What it does |
 |---|---|
-| `FSSAI_LICENCE` | The shop's 14-digit FSSAI licence number, shown at the foot of the Shop tab. Not set: no screen mentions a licence. |
+| `FSSAI_LICENCE` | The shop's 14-digit FSSAI licence number, shown at the foot of the Shop tab. Not set: it is left out. |
 
 ```bash
 flutter run --dart-define=FSSAI_LICENCE=<your licence number>   # the same for flutter build

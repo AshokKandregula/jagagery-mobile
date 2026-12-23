@@ -34,7 +34,7 @@ class AnakapalliApp extends StatelessWidget {
   final ProductLoader? productLoader;
 
   /// The shop's own FSSAI licence number, a build setting (README, Settings).
-  /// While it is blank no screen mentions a licence.
+  /// Left out while it is blank.
   final String fssaiLicence;
 
   @override

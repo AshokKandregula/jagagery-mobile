@@ -208,44 +208,43 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 const SizedBox(height: 10),
                 _variantPicker(context, product),
-                const SizedBox(height: 20),
-                const Text(
-                  'Good for',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: kInk,
+                if (product.useCases.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Good for',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: kInk,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children:
-                      (product.useCases.isEmpty
-                              ? ['Chai', 'Cooking', 'Daily use']
-                              : product.useCases)
-                          .map(
-                            (use) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFE4B2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                use,
-                                style: const TextStyle(
-                                  color: kJaggery,
-                                  fontSize: 12,
-                                ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: product.useCases
+                        .map(
+                          (use) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFE4B2),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              use,
+                              style: const TextStyle(
+                                color: kJaggery,
+                                fontSize: 12,
                               ),
                             ),
-                          )
-                          .toList(),
-                ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
                 const SizedBox(height: 22),
                 _ProofCard(variant: variant),
                 if (!canBuy) ...[

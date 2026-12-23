@@ -257,7 +257,6 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
               ),
           ],
         ),
-        // A blank value is left out, label and all.
         if (certificate.mill.isNotEmpty) _row('Mill', certificate.mill),
         if (certificate.farms.isNotEmpty) _row('Farms', certificate.farms),
         _row('Sulphur', certificate.sulphur),

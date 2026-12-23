@@ -9,6 +9,7 @@ import 'package:jagagery_mobile/adaptive.dart';
 import 'package:jagagery_mobile/api.dart';
 import 'package:jagagery_mobile/app.dart';
 import 'package:jagagery_mobile/cart.dart';
+import 'package:jagagery_mobile/screens/account_revamp.dart';
 import 'package:jagagery_mobile/screens/confirmation.dart';
 import 'package:jagagery_mobile/screens/detail.dart';
 
@@ -32,12 +33,14 @@ const _reviewCases = {
 Product _product({
   Map<String, dynamic> lot = _testedLot,
   Map<String, dynamic> reviews = const {'rating': '4.9', 'review_count': 84},
+  List<String> useCases = const [],
 }) => Product.fromJson({
   'id': 2,
   'name': 'Bellam Block',
   'subtitle': 'Set in wooden moulds',
   'description': 'A block of jaggery.',
   ...reviews,
+  'use_cases': useCases,
   'is_available': true,
   'current_lot': lot,
   'variants': [
@@ -94,7 +97,8 @@ const _certificate = {
   'mill': 'Test Mill',
   'farms': 'Test Farm',
   'sulphur': 'Not detected',
-  'moisture_pct': '4.1',
+  // The certificate endpoint sends a number, not text.
+  'moisture_pct': 4.1,
   'lab': 'Test Lab',
   'fssai_licence': '11111111111111',
   'production_log': <Object>[],
@@ -207,12 +211,57 @@ void main() {
       });
     }
 
+    testWidgets('$name product page invents no uses for a product', (
+      tester,
+    ) async {
+      await _showDetail(tester, platform, _product());
+
+      expect(find.text('Choose a pack'), findsOneWidget);
+      expect(_text('good for|chai|cooking|daily use'), findsNothing);
+    });
+
+    testWidgets('$name product page shows the uses a product has', (
+      tester,
+    ) async {
+      await _showDetail(tester, platform, _product(useCases: ['Sweets']));
+
+      expect(find.text('Good for'), findsOneWidget);
+      expect(find.text('Sweets'), findsOneWidget);
+    });
+
+    testWidgets('$name account promises no certificate', (tester) async {
+      Api.authToken = 'test-token';
+      addTearDown(Api.signOut);
+      await _show(tester, platform, _host(platform, const AccountScreen()));
+
+      expect(find.text('You are signed in'), findsOneWidget);
+      expect(_text('certificate'), findsNothing);
+    });
+
     testWidgets('$name catalog makes no lab or testing claim', (tester) async {
       await _showHome(tester, platform, _product(lot: _untestedLot));
 
       expect(_text('Lot AJ-114 is open'), findsOneWidget);
       expect(_text(r'\blab\b|tested'), findsNothing);
       expect(find.byIcon(Icons.verified_outlined), findsNothing);
+    });
+
+    testWidgets('$name catalog of a build without the setting mentions no '
+        'licence', (tester) async {
+      await _show(
+        tester,
+        platform,
+        AnakapalliApp(
+          platform: platform,
+          productLoader: () async => [_product()],
+        ),
+      );
+
+      expect(
+        find.text('Pressed in Anakapalli · Packed at source'),
+        findsOneWidget,
+      );
+      expect(_text('fssai'), findsNothing);
     });
 
     for (final MapEntry(key: label, value: licence) in {

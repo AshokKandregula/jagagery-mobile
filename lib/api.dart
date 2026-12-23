@@ -289,7 +289,7 @@ class Certificate {
       mill = (j['mill'] ?? '') as String,
       farms = (j['farms'] ?? '') as String,
       sulphur = (j['sulphur'] ?? '') as String,
-      moisturePct = (j['moisture_pct'] ?? '') as String,
+      moisturePct = (j['moisture_pct'] ?? '').toString(),
       lab = (j['lab'] ?? '') as String,
       reportDate = (j['report_date'] ?? '') as String,
       fssaiLicence = (j['fssai_licence'] ?? '') as String,
