@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../adaptive.dart';
 import '../api.dart';
 import '../theme.dart';
+import 'orders.dart';
 
 class AccountScreen extends StatefulWidget {
   const AccountScreen({super.key, this.embedded = false});
@@ -121,6 +122,12 @@ class _AccountScreenState extends State<AccountScreen> {
         style: TextStyle(color: kInkSoft),
       ),
       const SizedBox(height: 22),
+      AdaptivePrimaryButton(
+        label: 'Your orders',
+        onPressed: () => adaptivePush(context, const OrdersScreen()),
+        icon: Icons.receipt_long_outlined,
+      ),
+      const SizedBox(height: 12),
       AdaptivePrimaryButton(
         label: 'Sign out',
         onPressed: () => setState(Api.signOut),

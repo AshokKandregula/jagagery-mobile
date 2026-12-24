@@ -108,6 +108,11 @@ class OrderItem {
   final int packSizeGrams;
   final String? lotCode;
 
+  /// The form's code, such as `BLOCK`.
+  final String form;
+  final String taxRate;
+  final String taxAmount;
+
   OrderItem.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
       variantId = j['variant'] as int?,
@@ -117,7 +122,10 @@ class OrderItem {
       unitPrice = j['unit_price'] as String,
       lineTotal = j['line_total'] as String,
       packSizeGrams = (j['pack_size_grams'] ?? 0) as int,
-      lotCode = j['lot_code'] as String?;
+      lotCode = j['lot_code'] as String?,
+      form = (j['form'] ?? '') as String,
+      taxRate = (j['tax_rate'] ?? '0.00') as String,
+      taxAmount = (j['tax_amount'] ?? '0.00') as String;
 }
 
 /// A placed order (the checkout response and the confirmation screen's data).
@@ -140,6 +148,14 @@ class Order {
   /// `UPI`, `CARD`, `NETBANKING` or `COD`; empty from an older backend.
   final String paymentMethod;
 
+  final String couponCode;
+  final String createdAt;
+  final String shipName;
+  final String shipPhone;
+
+  /// Street, city, state and pincode in one line.
+  final String shipAddress;
+
   /// True while an online order is unpaid (the server's `payment_due_at`).
   final bool isAwaitingPayment;
 
@@ -160,8 +176,107 @@ class Order {
       reservedKg = (j['reserved_kg'] ?? '0.00') as String,
       paymentMethod = (j['payment_method'] ?? '') as String,
       isAwaitingPayment = j['payment_due_at'] != null,
+      couponCode = (j['coupon_code'] ?? '') as String,
+      createdAt = (j['created_at'] ?? '') as String,
+      shipName = (j['ship_name'] ?? '') as String,
+      shipPhone = (j['ship_phone'] ?? '') as String,
+      shipAddress =
+          '${j['ship_line'] ?? ''}, ${j['ship_city'] ?? ''}, '
+          '${j['ship_state'] ?? ''} ${j['ship_pincode'] ?? ''}',
       items = ((j['items'] ?? []) as List)
           .map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
+          .toList();
+}
+
+/// One product and pack size of a past order.
+class OrderHistoryProduct {
+  final String name;
+  final String formDisplay;
+  final int packSizeGrams;
+  final int quantity;
+
+  OrderHistoryProduct.fromJson(Map<String, dynamic> j)
+    : name = j['name'] as String,
+      formDisplay = j['form_display'] as String,
+      packSizeGrams = j['pack_size_grams'] as int,
+      quantity = j['quantity'] as int;
+}
+
+/// One past order in the list. [amount] is what the customer pays, the cash on
+/// delivery fee included.
+class OrderHistoryRow {
+  final int id;
+  final String code;
+  final String createdAt;
+  final String statusDisplay;
+  final String paymentMethod;
+  final String paymentStateDisplay;
+  final String amount;
+  final List<OrderHistoryProduct> products;
+
+  /// True only while the server takes a payment for this order.
+  final bool canPayNow;
+
+  OrderHistoryRow.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as int,
+      code = j['code'] as String,
+      createdAt = j['created_at'] as String,
+      statusDisplay = j['status_display'] as String,
+      paymentMethod = j['payment_method'] as String,
+      paymentStateDisplay = j['payment_state_display'] as String,
+      canPayNow = j['payment_state'] == _awaitingPayment,
+      amount = j['amount'] as String,
+      products = (j['products'] as List)
+          .map((p) => OrderHistoryProduct.fromJson(p as Map<String, dynamic>))
+          .toList();
+}
+
+/// `PaymentStateEnum` of the contract: the one state in which Pay now is offered.
+const _awaitingPayment = 'AWAITING_PAYMENT';
+
+/// A page of past orders; [nextBefore] asks for the older ones.
+class OrderHistoryPage {
+  final List<OrderHistoryRow> results;
+  final int? nextBefore;
+
+  OrderHistoryPage.fromJson(Map<String, dynamic> j)
+    : results = (j['results'] as List)
+          .map((row) => OrderHistoryRow.fromJson(row as Map<String, dynamic>))
+          .toList(),
+      nextBefore = j['next_before'] as int?;
+}
+
+/// Money going back to the customer.
+class OrderRefund {
+  final String amount;
+  final String statusDisplay;
+
+  OrderRefund.fromJson(Map<String, dynamic> j)
+    : amount = j['amount'] as String,
+      statusDisplay = j['status_display'] as String;
+}
+
+/// How one order is paid. [amount] is the order total plus [handlingFee].
+class OrderPayment {
+  final String stateDisplay;
+  final String amount;
+  final String handlingFee;
+  final String? paidAt;
+  final String reference;
+  final List<OrderRefund> refunds;
+
+  /// True only while the server takes a payment for this order.
+  final bool canPayNow;
+
+  OrderPayment.fromJson(Map<String, dynamic> j)
+    : stateDisplay = j['payment_state_display'] as String,
+      canPayNow = j['payment_state'] == _awaitingPayment,
+      amount = j['amount'] as String,
+      handlingFee = j['handling_fee'] as String,
+      paidAt = j['paid_at'] as String?,
+      reference = j['reference'] as String,
+      refunds = (j['refunds'] as List)
+          .map((r) => OrderRefund.fromJson(r as Map<String, dynamic>))
           .toList();
 }
 
@@ -243,6 +358,7 @@ class Tracking {
   final String statusDisplay;
   final String? courier;
   final String? awb;
+  final String? shipmentStatus;
   final String? expectedDelivery;
   final String? deliveryPartnerName;
   final String? deliveryPartnerPhone;
@@ -254,6 +370,7 @@ class Tracking {
       statusDisplay = (j['status_display'] ?? '') as String,
       courier = j['shipment']?['courier'] as String?,
       awb = j['shipment']?['awb'] as String?,
+      shipmentStatus = j['shipment']?['status_display'] as String?,
       expectedDelivery = j['shipment']?['expected_delivery'] as String?,
       deliveryPartnerName = j['shipment']?['delivery_partner_name'] as String?,
       deliveryPartnerPhone =
@@ -368,6 +485,11 @@ class ConnectionException extends ApiException {
   ]);
 }
 
+/// The customer is signed out, or their sign-in is no longer valid.
+class SignedOutException extends ApiException {
+  SignedOutException() : super('Please sign in to see your orders.');
+}
+
 /// The server will never take a payment for this order: it has to be placed
 /// again.
 class OrderNotPayableException extends ApiException {
@@ -415,6 +537,22 @@ class Api {
     } catch (_) {
       return fallback;
     }
+  }
+
+  /// Reads something of the signed-in customer; a rejected sign-in is forgotten.
+  static Future<Map<String, dynamic>> _readOwn(
+    String path,
+    String fallback,
+  ) async {
+    final res = await _reach(
+      http.get(Uri.parse('$baseUrl$path'), headers: _headers()),
+    );
+    if (res.statusCode == 401) {
+      signOut();
+      throw SignedOutException();
+    }
+    if (res.statusCode != 200) throw ApiException(_detail(res, fallback));
+    return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
   static Future<List<Product>> fetchProducts({String? form}) async {
@@ -522,30 +660,48 @@ class Api {
   }
 
   static Future<Order> fetchOrder(int id) async {
-    final res = await _reach(
-      http.get(Uri.parse('$baseUrl/api/orders/$id/'), headers: _headers()),
+    return Order.fromJson(
+      await _readOwn('/api/orders/$id/', 'Could not load the order.'),
     );
-    if (res.statusCode != 200) {
-      throw ApiException(_detail(res, 'Could not load the order.'));
-    }
-    return Order.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// `GET /api/order-history/`: your own orders, newest first. [before]
+  /// continues from the last page's `nextBefore`.
+  static Future<OrderHistoryPage> fetchOrderHistory({int? before}) async {
+    final query = before == null ? '' : '?before=$before';
+    return OrderHistoryPage.fromJson(
+      await _readOwn(
+        '/api/order-history/$query',
+        'Could not load your orders.',
+      ),
+    );
+  }
+
+  /// `GET /api/orders/{id}/payment/`: its fee, its state and its refunds.
+  static Future<OrderPayment> fetchOrderPayment(int orderId) async {
+    return OrderPayment.fromJson(
+      await _readOwn(
+        '/api/orders/$orderId/payment/',
+        'Could not load how this order is paid.',
+      ),
+    );
   }
 
   static Future<Tracking> fetchTracking(int orderId) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/api/orders/$orderId/tracking/'),
-      headers: _headers(),
+    return Tracking.fromJson(
+      await _readOwn(
+        '/api/orders/$orderId/tracking/',
+        'Could not load tracking.',
+      ),
     );
-    if (res.statusCode != 200) {
-      throw ApiException(_detail(res, 'Could not load tracking.'));
-    }
-    return Tracking.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   static Future<Certificate> fetchCertificate(String lot) async {
-    final res = await http.get(
-      Uri.parse(
-        '$baseUrl/api/batches/${Uri.encodeComponent(lot)}/certificate/',
+    final res = await _reach(
+      http.get(
+        Uri.parse(
+          '$baseUrl/api/batches/${Uri.encodeComponent(lot)}/certificate/',
+        ),
       ),
     );
     if (res.statusCode != 200) {
