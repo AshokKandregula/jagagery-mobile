@@ -496,7 +496,14 @@ class Api {
       throw ConnectionException(words);
     }
     if (res.statusCode != 200) throw ApiException(words);
-    return Seller.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+    final Object? body;
+    try {
+      body = jsonDecode(res.body);
+    } on FormatException {
+      throw ApiException(words);
+    }
+    if (body is! Map<String, dynamic>) throw ApiException(words);
+    return Seller.fromJson(body);
   }
 
   /// Advertised discount codes. Public: no auth header is sent.

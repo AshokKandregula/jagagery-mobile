@@ -8,19 +8,6 @@ import '../label_facts.dart';
 import '../theme.dart';
 import 'bag.dart';
 
-/// The line under the "Your pack" price: listed prices exclude GST, so say what
-/// is added at checkout. [gstRate] is the API's decimal string ("5.00"); the
-/// rate is printed without trailing zeros.
-String gstCaption(String gstRate) {
-  final rate = gstRateValue(gstRate);
-  if (rate == 0) return 'No GST';
-  final text = rate
-      .toStringAsFixed(2)
-      .replaceFirst(RegExp(r'0+$'), '')
-      .replaceFirst(RegExp(r'\.$'), '');
-  return '+ $text% GST at checkout';
-}
-
 class ProductDetailScreen extends StatefulWidget {
   const ProductDetailScreen({
     super.key,

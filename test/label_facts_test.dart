@@ -8,7 +8,13 @@ import 'package:jagagery_mobile/api.dart';
 import 'package:jagagery_mobile/label_facts.dart';
 import 'package:jagagery_mobile/screens/detail.dart';
 
-Map<String, dynamic> pack(int id, int grams, String mrp, String perKg) => {
+Map<String, dynamic> pack(
+  int id,
+  int grams,
+  String mrp,
+  String perKg,
+  String bestBefore,
+) => {
   'id': id,
   'pack_size_grams': grams,
   'price': '100.00',
@@ -16,12 +22,13 @@ Map<String, dynamic> pack(int id, int grams, String mrp, String perKg) => {
   'unit_price_per_kg': perKg,
   'is_available': true,
   'available_quantity': 3,
-  'current_lot': {'code': 'T-1', 'best_before': '2027-05-02'},
+  'current_lot': {'code': 'T-1', 'best_before': bestBefore},
 };
 
 final product = Product.fromJson({
   'id': 1,
   'name': 'Test Block',
+  'gst_rate': '5.00',
   'country_of_origin': 'India',
   'organic_certificate': {
     'number': 'TEST-1',
@@ -29,8 +36,8 @@ final product = Product.fromJson({
     'valid_until_on': '2027-03-31',
   },
   'variants': [
-    pack(1, 500, '110.00', '200.00'),
-    pack(2, 1000, '210.00', '100.00'),
+    pack(1, 500, '110.00', '200.00', '2027-05-02'),
+    pack(2, 1000, '210.00', '100.00', '2027-06-03'),
   ],
 });
 
@@ -59,7 +66,7 @@ void main() {
     expect(values(packFacts(product, product.variants.first)), {
       'Net quantity': '500 g',
       'MRP (including all taxes)': '₹110.00',
-      'Unit price': '₹200.00 per kg',
+      'Unit price': '₹200.00 per kg · + 5% GST at checkout',
       'Best before (current lot)': '2027-05-02',
       'Country of origin': 'India',
       'Organic certificate':
@@ -99,18 +106,27 @@ void main() {
     );
     expect(paths, ['/api/seller/']);
 
-    await http.runWithClient(() async {
-      await expectLater(
-        Api.fetchSeller(),
-        throwsA(
-          isA<ApiException>().having(
-            (error) => error.message,
-            'message',
-            'We could not load the packer’s details.',
+    final failures = <Future<http.Response> Function(http.Request)>[
+      (_) async => http.Response('oops', 500),
+      (_) async => http.Response('<html>', 200),
+      (_) async => http.Response('[]', 200),
+      (_) async => throw http.ClientException('no route'),
+    ];
+    for (final fail in failures) {
+      await http.runWithClient(
+        () => expectLater(
+          Api.fetchSeller(),
+          throwsA(
+            isA<ApiException>().having(
+              (error) => error.message,
+              'message',
+              'We could not load the packer’s details.',
+            ),
           ),
         ),
+        () => MockClient(fail),
       );
-    }, () => MockClient((_) async => http.Response('oops', 500)));
+    }
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
@@ -143,13 +159,20 @@ void main() {
     ) async {
       await open(tester, () async => seller);
       expect(find.text('Test Packer'), findsOneWidget);
-      expect(find.text('₹200.00 per kg'), findsOneWidget);
+      expect(
+        find.text('₹200.00 per kg · + 5% GST at checkout'),
+        findsOneWidget,
+      );
       expect(find.text(kNotGiven), findsOneWidget);
 
       await tester.tap(find.textContaining('1000g'));
       await tester.pumpAndSettle();
       expect(find.text('1 kg'), findsOneWidget);
-      expect(find.text('₹100.00 per kg'), findsOneWidget);
+      expect(find.text('2027-06-03'), findsOneWidget);
+      expect(
+        find.text('₹100.00 per kg · + 5% GST at checkout'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('${platform.name}: a failed load is not a missing fact', (

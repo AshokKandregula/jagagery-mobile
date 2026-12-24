@@ -15,6 +15,8 @@ import 'package:jagagery_mobile/screens/tracking.dart';
 // Text renders as blocks in tests (the test font), so the images pin layout,
 // colour and spacing, not glyphs.
 
+final noSeller = Seller.fromJson(const {});
+
 final product = Product.fromJson({
   'id': 9,
   'name': 'Anakapalli Bellam Block',
@@ -149,7 +151,11 @@ void main() {
         platform,
         host(
           platform,
-          ProductDetailScreen(productId: product.id, initialProduct: product),
+          ProductDetailScreen(
+            productId: product.id,
+            initialProduct: product,
+            sellerLoader: () async => noSeller,
+          ),
         ),
       );
       await expectLater(

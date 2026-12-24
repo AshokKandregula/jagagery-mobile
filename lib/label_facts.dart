@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'adaptive.dart';
 import 'api.dart';
+import 'cart.dart';
 import 'theme.dart';
 
 /// Shown for a fact nobody has recorded; nothing is guessed.
@@ -17,6 +18,18 @@ class LabelFact {
 
   final String label;
   final String value;
+}
+
+/// Listed prices exclude GST, so say what is added at checkout. [gstRate] is the
+/// API's decimal string ("5.00"); it is printed without trailing zeros.
+String gstCaption(String gstRate) {
+  final rate = gstRateValue(gstRate);
+  if (rate == 0) return 'No GST';
+  final text = rate
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+  return '+ $text% GST at checkout';
 }
 
 /// "500 g", "1 kg", "1.4 kg".
@@ -36,7 +49,10 @@ List<LabelFact> packFacts(Product product, Variant variant) {
       'MRP (including all taxes)',
       variant.mrp.isEmpty ? null : '₹${variant.mrp}',
     ),
-    LabelFact('Unit price', perKg == null ? null : '₹$perKg per kg'),
+    LabelFact(
+      'Unit price',
+      perKg == null ? null : '₹$perKg per kg · ${gstCaption(product.gstRate)}',
+    ),
     LabelFact(
       'Best before (current lot)',
       variant.currentLot?.bestBefore,
