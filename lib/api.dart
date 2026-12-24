@@ -374,12 +374,17 @@ class OrderNotPayableException extends ApiException {
   OrderNotPayableException(super.message);
 }
 
+/// No code was sent: a limit was reached.
+class SignInLimitException extends ApiException {
+  SignInLimitException(super.message, {required this.retryAfter});
+  final Duration retryAfter;
+}
+
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
   static String? authToken;
   static String? baseUrlOverride;
   static bool get isSignedIn => authToken != null;
-  static void signOut() => authToken = null;
 
   /// Base URL differs per platform: the Android emulator reaches the host machine
   /// at 10.0.2.2; the iOS simulator can use localhost directly.
@@ -448,14 +453,44 @@ class Api {
   }
 
   // --- Customer auth (phone OTP) --------------------------------------------
-  static Future<void> requestOtp(String phone) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/request/'),
-      headers: _headers(),
-      body: jsonEncode({'phone': phone}),
+  /// Sends a code; returns the wait before another one can be asked for.
+  static Future<Duration> requestOtp(String phone) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/request/'),
+            headers: _headers(),
+            body: jsonEncode({'phone': phone}),
+          )
+          .timeout(_patience),
     );
-    if (res.statusCode != 201 && res.statusCode != 200) {
+    if (res.statusCode == 429) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      throw SignInLimitException(
+        data['detail'] as String,
+        retryAfter: Duration(seconds: data['retry_after'] as int),
+      );
+    }
+    if (res.statusCode != 201) {
       throw ApiException(_detail(res, 'Could not send the code.'));
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return Duration(seconds: (data['resend_in'] ?? 30) as int);
+  }
+
+  /// Forgets the session here in every case, and ends it on the server. Throws
+  /// when the server did not confirm that.
+  static Future<void> signOut() async {
+    final headers = _headers();
+    authToken = null;
+    final res = await _reach(
+      http
+          .post(Uri.parse('$baseUrl/api/auth/sign-out/'), headers: headers)
+          .timeout(_patience),
+    );
+    // 401: the session had already ended.
+    if (res.statusCode != 204 && res.statusCode != 401) {
+      throw ApiException(_detail(res, 'Could not sign out.'));
     }
   }
 
@@ -466,15 +501,19 @@ class Api {
     required bool consentFulfilment,
     required bool consentMarketing,
   }) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/verify/'),
-      headers: _headers(),
-      body: jsonEncode({
-        'phone': phone,
-        'code': code,
-        'consent_fulfilment': consentFulfilment,
-        'consent_marketing': consentMarketing,
-      }),
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/verify/'),
+            headers: _headers(),
+            body: jsonEncode({
+              'phone': phone,
+              'code': code,
+              'consent_fulfilment': consentFulfilment,
+              'consent_marketing': consentMarketing,
+            }),
+          )
+          .timeout(_patience),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'That code did not work.'));
