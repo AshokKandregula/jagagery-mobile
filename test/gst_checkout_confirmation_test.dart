@@ -91,7 +91,11 @@ Future<void> _pumpConfirmation(
 
 /// Signs in with a throwaway token, fills the address and walks the checkout
 /// to its review stage.
-Future<void> _goToReview(WidgetTester tester, TargetPlatform platform) async {
+Future<void> _goToReview(
+  WidgetTester tester,
+  TargetPlatform platform, {
+  bool cashOnDelivery = false,
+}) async {
   Api.authToken = 'test-token';
   await tester.pumpWidget(_host(platform, const CheckoutScreen()));
 
@@ -106,6 +110,10 @@ Future<void> _goToReview(WidgetTester tester, TargetPlatform platform) async {
   await tester.pump();
   await tester.tap(find.text('Continue to Payment'));
   await tester.pump();
+  if (cashOnDelivery) {
+    await tester.tap(find.text('Cash on delivery'));
+    await tester.pump();
+  }
   await tester.tap(find.text('Continue to Review'));
   await tester.pump();
 }
@@ -126,8 +134,9 @@ const _wideIos = Size(430, 932);
 Future<void> _failPayment(
   WidgetTester tester,
   TargetPlatform platform,
-  Map<String, String> figures,
-) async {
+  Map<String, String> figures, {
+  bool cashOnDelivery = false,
+}) async {
   final client = MockClient((request) async {
     if (request.url.path == '/api/orders/') {
       return _json({..._orderJson(), 'status': 'PENDING', ...figures}, 201);
@@ -135,8 +144,8 @@ Future<void> _failPayment(
     return _json({'detail': 'Payment could not start.'}, 503);
   });
   await http.runWithClient(() async {
-    await _goToReview(tester, platform);
-    await tester.tap(find.text('Pay ₹427'));
+    await _goToReview(tester, platform, cashOnDelivery: cashOnDelivery);
+    await tester.tap(find.text(cashOnDelivery ? 'Pay ₹452' : 'Pay ₹427'));
     await tester.pumpAndSettle();
   }, () => client);
 }
@@ -173,6 +182,64 @@ void main() {
         final totalY = tester.getTopLeft(find.text('Estimated total')).dy;
         expect(gstY, greaterThan(shippingY));
         expect(gstY, lessThan(totalY));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '${platform.name} cash on delivery adds its fee as a line, to the total and to the button',
+      (tester) async {
+        _useSize(tester, platform);
+        final p = _product();
+        cart.addVariant(p, p.variants.first, quantity: 2);
+
+        await _goToReview(tester, platform, cashOnDelivery: true);
+
+        // 360 subtotal + 49 shipping + 18 GST + 25 fee = 452.
+        expect(find.text('Cash handling fee'), findsOneWidget);
+        expect(find.text('₹25'), findsOneWidget);
+        expect(find.text('₹452'), findsOneWidget);
+        expect(find.text('Pay ₹452'), findsOneWidget);
+        expect(find.textContaining('427'), findsNothing);
+        final feeY = tester.getTopLeft(find.text('Cash handling fee')).dy;
+        final totalY = tester.getTopLeft(find.text('Estimated total')).dy;
+        expect(feeY, lessThan(totalY));
+
+        await tester.tap(find.text('Back'));
+        await tester.pump();
+        await tester.tap(find.text('Credit or debit card'));
+        await tester.pump();
+        await tester.tap(find.text('Continue to Review'));
+        await tester.pump();
+
+        expect(find.text('Cash handling fee'), findsNothing);
+        expect(find.text('₹427'), findsOneWidget);
+        expect(find.text('Pay ₹427'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      '${platform.name} a placed cash order keeps the fee on top of the server total',
+      (tester) async {
+        _useSize(tester, platform);
+        final p = _product();
+        cart.addVariant(p, p.variants.first, quantity: 2);
+
+        await _failPayment(tester, platform, {
+          'payment_method': 'COD',
+          'subtotal': '360.00',
+          'discount': '36.00',
+          'shipping': '49.00',
+          'tax': '16.20',
+          'total': '389.20',
+        }, cashOnDelivery: true);
+
+        expect(find.text('Retry payment for VAJ-24125'), findsOneWidget);
+        expect(find.text('Cash handling fee'), findsOneWidget);
+        expect(find.text('₹25'), findsOneWidget);
+        expect(find.text('₹414.20'), findsOneWidget);
+        expect(find.text('₹389.20'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
