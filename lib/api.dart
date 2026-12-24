@@ -374,6 +374,36 @@ class OrderNotPayableException extends ApiException {
   OrderNotPayableException(super.message);
 }
 
+/// Shown by a release build that was made without a safe server address.
+const noShopAddress =
+    'This copy of the app has no shop address. Please install the app again from the store.';
+
+/// The server a build talks to. [built] is what it was made with:
+/// `--dart-define=API_BASE_URL=https://...`. A release build needs one and it
+/// must be HTTPS; a debug build without one finds the development PC.
+String serverAddress({
+  required String built,
+  required bool isRelease,
+  required bool isAndroid,
+}) {
+  if (built.isEmpty && !isRelease) {
+    // The Android emulator reaches the PC it runs on at 10.0.2.2.
+    return isAndroid ? 'http://10.0.2.2:8000' : 'http://localhost:8000';
+  }
+  final uri = Uri.tryParse(built);
+  final isSafe =
+      uri != null &&
+      (uri.isScheme('https') || !isRelease && uri.isScheme('http'));
+  // An origin is a scheme, a host and a port; anything more is a typing mistake.
+  if (!isSafe || uri.host.isEmpty || '${uri.origin}/' != _withSlash(built)) {
+    throw ApiException(noShopAddress);
+  }
+  return uri.origin;
+}
+
+String _withSlash(String address) =>
+    address.endsWith('/') ? address : '$address/';
+
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
   static String? authToken;
@@ -381,15 +411,16 @@ class Api {
   static bool get isSignedIn => authToken != null;
   static void signOut() => authToken = null;
 
-  /// Base URL differs per platform: the Android emulator reaches the host machine
-  /// at 10.0.2.2; the iOS simulator can use localhost directly.
-  static String get baseUrl {
-    if (baseUrlOverride != null) return baseUrlOverride!;
-    if (Platform.isAndroid) return 'http://10.0.2.2:8000';
-    return 'http://localhost:8000';
-  }
+  static String get baseUrl =>
+      baseUrlOverride ??
+      serverAddress(
+        built: const String.fromEnvironment('API_BASE_URL'),
+        isRelease: const bool.fromEnvironment('dart.vm.product'),
+        isAndroid: Platform.isAndroid,
+      );
 
-  /// A phone coming back from a UPI app may hold a dead connection.
+  /// How long any request may take. A phone on a weak network, or coming back
+  /// from a UPI app, may hold a dead connection.
   static const _patience = Duration(seconds: 30);
 
   static Map<String, String> _headers() => {
@@ -397,10 +428,11 @@ class Api {
     if (authToken != null) 'Authorization': 'Token $authToken',
   };
 
-  /// Sends a request; a lost connection becomes words instead of an address.
+  /// Sends a request. A lost connection, or no answer in time, becomes words
+  /// instead of an address.
   static Future<http.Response> _reach(Future<http.Response> request) async {
     try {
-      return await request;
+      return await request.timeout(_patience);
     } on ApiException {
       rethrow;
     } on Exception {
@@ -419,7 +451,9 @@ class Api {
 
   static Future<List<Product>> fetchProducts({String? form}) async {
     final query = form != null && form.isNotEmpty ? '?form=$form' : '';
-    final res = await http.get(Uri.parse('$baseUrl/api/products/$query'));
+    final res = await _reach(
+      http.get(Uri.parse('$baseUrl/api/products/$query')),
+    );
     if (res.statusCode != 200) {
       throw ApiException('Catalog request failed: ${res.statusCode}');
     }
@@ -430,7 +464,7 @@ class Api {
   }
 
   static Future<Product> fetchProduct(int id) async {
-    final res = await http.get(Uri.parse('$baseUrl/api/products/$id/'));
+    final res = await _reach(http.get(Uri.parse('$baseUrl/api/products/$id/')));
     if (res.statusCode != 200) {
       throw ApiException('Product not found (${res.statusCode}).');
     }
@@ -439,7 +473,7 @@ class Api {
 
   /// Advertised discount codes. Public: no auth header is sent.
   static Future<List<Offer>> fetchOffers() async {
-    final res = await http.get(Uri.parse('$baseUrl/api/offers/'));
+    final res = await _reach(http.get(Uri.parse('$baseUrl/api/offers/')));
     if (res.statusCode != 200) {
       throw ApiException('Offers request failed: ${res.statusCode}');
     }
@@ -449,10 +483,12 @@ class Api {
 
   // --- Customer auth (phone OTP) --------------------------------------------
   static Future<void> requestOtp(String phone) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/request/'),
-      headers: _headers(),
-      body: jsonEncode({'phone': phone}),
+    final res = await _reach(
+      http.post(
+        Uri.parse('$baseUrl/api/auth/otp/request/'),
+        headers: _headers(),
+        body: jsonEncode({'phone': phone}),
+      ),
     );
     if (res.statusCode != 201 && res.statusCode != 200) {
       throw ApiException(_detail(res, 'Could not send the code.'));
@@ -466,15 +502,17 @@ class Api {
     required bool consentFulfilment,
     required bool consentMarketing,
   }) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/verify/'),
-      headers: _headers(),
-      body: jsonEncode({
-        'phone': phone,
-        'code': code,
-        'consent_fulfilment': consentFulfilment,
-        'consent_marketing': consentMarketing,
-      }),
+    final res = await _reach(
+      http.post(
+        Uri.parse('$baseUrl/api/auth/otp/verify/'),
+        headers: _headers(),
+        body: jsonEncode({
+          'phone': phone,
+          'code': code,
+          'consent_fulfilment': consentFulfilment,
+          'consent_marketing': consentMarketing,
+        }),
+      ),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'That code did not work.'));
@@ -532,9 +570,11 @@ class Api {
   }
 
   static Future<Tracking> fetchTracking(int orderId) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/api/orders/$orderId/tracking/'),
-      headers: _headers(),
+    final res = await _reach(
+      http.get(
+        Uri.parse('$baseUrl/api/orders/$orderId/tracking/'),
+        headers: _headers(),
+      ),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'Could not load tracking.'));
@@ -543,9 +583,11 @@ class Api {
   }
 
   static Future<Certificate> fetchCertificate(String lot) async {
-    final res = await http.get(
-      Uri.parse(
-        '$baseUrl/api/batches/${Uri.encodeComponent(lot)}/certificate/',
+    final res = await _reach(
+      http.get(
+        Uri.parse(
+          '$baseUrl/api/batches/${Uri.encodeComponent(lot)}/certificate/',
+        ),
       ),
     );
     if (res.statusCode != 200) {
@@ -556,7 +598,9 @@ class Api {
 
   /// `GET /api/payments/options/`: whether online payment works at all.
   static Future<bool> isOnlinePaymentAvailable() async {
-    final res = await http.get(Uri.parse('$baseUrl/api/payments/options/'));
+    final res = await _reach(
+      http.get(Uri.parse('$baseUrl/api/payments/options/')),
+    );
     if (res.statusCode != 200) {
       throw ApiException('Payment options failed: ${res.statusCode}');
     }
@@ -567,13 +611,11 @@ class Api {
   /// `POST /api/payments/`: start paying, or pay again for the same order.
   static Future<Payment> startPayment(int orderId) async {
     final res = await _reach(
-      http
-          .post(
-            Uri.parse('$baseUrl/api/payments/'),
-            headers: _headers(),
-            body: jsonEncode({'order': orderId}),
-          )
-          .timeout(_patience),
+      http.post(
+        Uri.parse('$baseUrl/api/payments/'),
+        headers: _headers(),
+        body: jsonEncode({'order': orderId}),
+      ),
     );
     if (res.statusCode == 400) {
       throw OrderNotPayableException(
@@ -591,13 +633,11 @@ class Api {
   /// `POST /api/payments/{id}/confirm/`: hand in Razorpay's proof.
   static Future<Payment> confirmPayment(int id, PaymentProof proof) async {
     final res = await _reach(
-      http
-          .post(
-            Uri.parse('$baseUrl/api/payments/$id/confirm/'),
-            headers: _headers(),
-            body: jsonEncode(proof.toJson()),
-          )
-          .timeout(_patience),
+      http.post(
+        Uri.parse('$baseUrl/api/payments/$id/confirm/'),
+        headers: _headers(),
+        body: jsonEncode(proof.toJson()),
+      ),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'Payment confirmation is pending.'));

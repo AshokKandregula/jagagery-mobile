@@ -8,8 +8,9 @@ Android — same brand, same backend, each platform's native grammar (design 3e�
 flutter pub get
 flutter run          # pick an iOS simulator or Android emulator
 ```
-Backend must be running (`python manage.py runserver`). Base URL is chosen per platform
-in `lib/api.dart` (Android emulator → `10.0.2.2:8000`, iOS sim → `localhost:8000`).
+Backend must be running (`python manage.py runserver`). A debug build finds it by itself
+(Android emulator → `10.0.2.2:8000`, iOS sim → `localhost:8000`). A release build needs the
+address of the real server: [`docs/RELEASE.md`](docs/RELEASE.md).
 
 ## What's built (foundation)
 - `lib/api.dart` — typed API client (Product/Variant) hitting the catalog.
