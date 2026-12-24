@@ -503,6 +503,59 @@ void main() {
       }, () => server.client);
     });
 
+    testWidgets('$name: a sign-in changed in the details empties the list', (
+      tester,
+    ) async {
+      final refused = [
+        (401, {'detail': 'Invalid token.'}),
+      ];
+      final server = _Server({
+        '/api/order-history/': [
+          _page([_row(7)]),
+          (500, {'detail': 'Server is down.'}),
+        ],
+        '/api/orders/7/': refused,
+        '/api/orders/7/payment/': refused,
+        '/api/orders/7/tracking/': refused,
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrdersScreen());
+        await _tap(tester, find.text('See details'));
+        expect(find.text('Sign in to see your orders.'), findsOneWidget);
+        Api.authToken = 'another-customer';
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('VAJ-7'), findsNothing);
+        expect(find.text('Server is down.'), findsOneWidget);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: a paid order is never called failed', (tester) async {
+      final server = _Server({
+        '/api/order-history/': [
+          _page([_unpaidRow]),
+        ],
+        '/api/order-history/?before=9': [
+          (200, {'results': 'nonsense'}),
+        ],
+        '/api/orders/8/': [
+          (200, _order(over: {'id': 8, 'payment_method': 'UPI'})),
+        ],
+        '/api/payments/': [
+          (200, {'id': 3, 'provider': 'RAZORPAY', 'status': 'PAID'}),
+        ],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrdersScreen());
+        await _tap(tester, find.text('Pay now · ₹427.00'));
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('VAJ-8'), findsOneWidget);
+        expect(find.textContaining('could not start'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }, () => server.client);
+    });
+
     testWidgets('$name: a payment refused for the sign-in asks for a new one', (
       tester,
     ) async {

@@ -30,6 +30,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   int? _nextBefore;
   String? _error;
   bool _loading = false;
+  int _signOutsBefore = 0;
 
   @override
   void initState() {
@@ -44,6 +45,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
   Future<void> _load({int? before}) async {
     setState(() {
       _loading = true;
+      _signOutsBefore = Api.signOutCount;
       _error = null;
     });
     try {
@@ -79,6 +81,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
   /// Reads one order again; the page that starts just above it begins with it.
   Future<void> _refresh(int orderId) async {
+    if (_signOutsBefore != Api.signOutCount) {
+      _forget();
+      return _reload();
+    }
     try {
       final page = await Api.fetchOrderHistory(before: orderId + 1);
       if (!mounted) return;
@@ -92,7 +98,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       });
     } on SignedOutException {
       _forget();
-    } on Exception {
+    } catch (_) {
       // What is shown, and the message about a payment, already stand.
     }
   }

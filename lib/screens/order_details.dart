@@ -125,7 +125,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       await _read();
     } on SignedOutException {
       _forget();
-    } on Exception {
+    } catch (_) {
       // The message about the payment already stands.
     }
   }

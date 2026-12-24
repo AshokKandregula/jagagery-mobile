@@ -499,7 +499,14 @@ class Api {
   static String? authToken;
   static String? baseUrlOverride;
   static bool get isSignedIn => authToken != null;
-  static void signOut() => authToken = null;
+
+  /// Changes with every sign-out, so a screen can tell that what it holds was
+  /// loaded for someone who has left.
+  static int signOutCount = 0;
+  static void signOut() {
+    authToken = null;
+    signOutCount++;
+  }
 
   /// Base URL differs per platform: the Android emulator reaches the host machine
   /// at 10.0.2.2; the iOS simulator can use localhost directly.

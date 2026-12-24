@@ -40,15 +40,16 @@ class _PayNowButtonState extends State<PayNowButton> {
     widget.onStart();
     try {
       await payForOrder(await Api.fetchOrder(widget.orderId), widget.window);
-      if (mounted) await widget.onPaid();
     } catch (error) {
       final message = error is ApiException
           ? error.message
           : 'The payment could not start.';
       if (mounted) await widget.onFailed(message);
-    } finally {
       if (mounted) setState(() => _busy = false);
+      return;
     }
+    if (mounted) await widget.onPaid();
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
