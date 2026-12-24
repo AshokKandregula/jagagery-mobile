@@ -394,15 +394,18 @@ String serverAddress({
   final isSafe =
       uri != null &&
       (uri.isScheme('https') || !isRelease && uri.isScheme('http'));
-  // An origin is a scheme, a host and a port; anything more is a typing mistake.
-  if (!isSafe || uri.host.isEmpty || '${uri.origin}/' != _withSlash(built)) {
+  // Only a scheme, a host and a port belong here; anything more is a mistake.
+  if (!isSafe ||
+      uri.host.isEmpty ||
+      uri.host.contains('%') ||
+      uri.userInfo.isNotEmpty ||
+      (uri.path.isNotEmpty && uri.path != '/') ||
+      uri.hasQuery ||
+      uri.hasFragment) {
     throw ApiException(noShopAddress);
   }
   return uri.origin;
 }
-
-String _withSlash(String address) =>
-    address.endsWith('/') ? address : '$address/';
 
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
@@ -455,7 +458,9 @@ class Api {
       http.get(Uri.parse('$baseUrl/api/products/$query')),
     );
     if (res.statusCode != 200) {
-      throw ApiException('Catalog request failed: ${res.statusCode}');
+      throw ApiException(
+        'The shop has a problem right now. Please try again in a few minutes.',
+      );
     }
     final data = jsonDecode(res.body) as List;
     return data
@@ -502,18 +507,26 @@ class Api {
     required bool consentFulfilment,
     required bool consentMarketing,
   }) async {
-    final res = await _reach(
-      http.post(
-        Uri.parse('$baseUrl/api/auth/otp/verify/'),
-        headers: _headers(),
-        body: jsonEncode({
-          'phone': phone,
-          'code': code,
-          'consent_fulfilment': consentFulfilment,
-          'consent_marketing': consentMarketing,
-        }),
-      ),
-    );
+    final http.Response res;
+    try {
+      res = await _reach(
+        http.post(
+          Uri.parse('$baseUrl/api/auth/otp/verify/'),
+          headers: _headers(),
+          body: jsonEncode({
+            'phone': phone,
+            'code': code,
+            'consent_fulfilment': consentFulfilment,
+            'consent_marketing': consentMarketing,
+          }),
+        ),
+      );
+    } on ConnectionException {
+      // The server may have used the code up before its answer was lost.
+      throw ConnectionException(
+        'We did not hear back. Try again, and if the code no longer works, ask for a new one.',
+      );
+    }
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'That code did not work.'));
     }

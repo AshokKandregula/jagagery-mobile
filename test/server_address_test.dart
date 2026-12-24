@@ -1,7 +1,25 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jagagery_mobile/api.dart';
+import 'package:jagagery_mobile/app.dart';
 
 void main() {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      'the first screen says that the app has no address: $platform',
+      (tester) async {
+        await tester.pumpWidget(
+          AnakapalliApp(
+            platform: platform,
+            productLoader: () async => throw ApiException(noShopAddress),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(noShopAddress), findsOneWidget);
+      },
+    );
+  }
+
   String address(
     String built, {
     bool isRelease = true,
@@ -20,6 +38,7 @@ void main() {
       address('https://shop.example.com:8443'),
       'https://shop.example.com:8443',
     );
+    expect(address('https://Shop.example.com:443'), 'https://shop.example.com');
   });
 
   test('a release build without a safe address reaches nobody', () {

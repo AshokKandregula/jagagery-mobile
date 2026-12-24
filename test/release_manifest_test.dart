@@ -14,6 +14,7 @@ void main() {
       ['<uses-permission android:name="android.permission.INTERNET"/>'],
     );
     expect(manifest, isNot(contains('usesCleartextTraffic')));
+    expect(manifest, isNot(contains('networkSecurityConfig')));
   });
 
   test('iOS is not told to allow plain HTTP', () {

@@ -56,9 +56,11 @@ void main() {
       expect(error, isA<ConnectionException>());
       expect(
         '$error',
-        name == 'placing an order'
-            ? contains('your order may already be placed')
-            : contains('could not reach the shop'),
+        contains(switch (name) {
+          'placing an order' => 'your order may already be placed',
+          'signing in' => 'if the code no longer works, ask for a new one',
+          _ => 'could not reach the shop',
+        }),
       );
     });
 
