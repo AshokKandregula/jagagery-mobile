@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
@@ -35,6 +36,7 @@ void main() {
   tearDown(() {
     Api.baseUrlOverride = null;
     Api.authToken = null;
+    Api.signedInPhone = null;
   });
 
   Future<void> withServer(Future<void> Function() body) => http.runWithClient(
@@ -135,9 +137,75 @@ void main() {
       expect(requests.single.headers['Authorization'], 'Token tok');
       expect(Api.isSignedIn, isFalse);
       expect(find.text('Password-free sign in'), findsOneWidget);
-      expect(find.textContaining('could not reach the shop'), findsNothing);
+      expect(find.textContaining('did not confirm'), findsNothing);
     });
   }
+
+  testWidgets('signs in with what was entered, and leaves nothing behind', (
+    tester,
+  ) async {
+    await withServer(() async {
+      await open(tester, TargetPlatform.android);
+      await askForCode(tester);
+      await tester.enterText(find.byType(EditableText), '123456');
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pump();
+      await tester.tap(find.text('Verify & continue'));
+      await tester.pump();
+      await tester.pump();
+      expect(jsonDecode(requests.last.body), {
+        'phone': '+919000000001',
+        'code': '123456',
+        'consent_fulfilment': true,
+        'consent_marketing': false,
+      });
+      expect(Api.authToken, 'tok');
+      expect(find.text('+919000000001'), findsOneWidget);
+
+      await tester.tap(find.text('Sign out'));
+      await tester.pump(Duration.zero);
+      expect(find.text('Six-digit code'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Send code'), findsOneWidget);
+      expect(find.text('90000 00001'), findsNothing);
+
+      await askForCode(tester, '9000000002');
+      expect(find.text('123456'), findsNothing);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, false);
+      await pass(tester, 75);
+    });
+  });
+
+  testWidgets('a new code empties the field, because the old one is dead', (
+    tester,
+  ) async {
+    await withServer(() async {
+      await open(tester, TargetPlatform.android);
+      await askForCode(tester);
+      await tester.enterText(find.byType(EditableText), '123456');
+      await pass(tester, 75);
+      await tester.tap(find.text('Resend code'));
+      await tester.pumpAndSettle();
+      expect(find.text('123456'), findsNothing);
+      await pass(tester, 75);
+    });
+  });
+
+  testWidgets('a refusal that is not from the shop still has plain words', (
+    tester,
+  ) async {
+    onRequest = () => http.Response('<html>', 429);
+    await withServer(() async {
+      await open(tester, TargetPlatform.android);
+      await askForCode(tester);
+    });
+    expect(
+      find.text('Could not send the code. Please try again later.'),
+      findsOneWidget,
+    );
+    expect(find.text('New code in 0:30'), findsOneWidget);
+    await pass(tester, 30);
+  });
 
   testWidgets('says so when the shop was not reached to end the session', (
     tester,
@@ -152,10 +220,27 @@ void main() {
     expect(Api.isSignedIn, isFalse);
     expect(
       find.text(
-        'You are signed out on this device, but we could not reach the shop to end the session there.',
+        'You are signed out on this device, but the shop did not confirm that the session has ended.',
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('says that it is signing out while the shop has not answered', (
+    tester,
+  ) async {
+    Api.authToken = 'tok';
+    final answer = Completer<http.Response>();
+    await http.runWithClient(() async {
+      await open(tester, TargetPlatform.android);
+      await tester.tap(find.text('Sign out'));
+      await tester.pump();
+      expect(Api.isSignedIn, isFalse);
+      expect(find.text('Signing out…'), findsOneWidget);
+      answer.complete(http.Response('', 204));
+      await tester.pumpAndSettle();
+      expect(find.text('Send code'), findsOneWidget);
+    }, () => MockClient((_) => answer.future));
   });
 
   testWidgets('a session that had already ended is a normal sign-out', (
@@ -168,7 +253,7 @@ void main() {
       await tester.tap(find.text('Sign out'));
       await tester.pumpAndSettle();
     });
-    expect(find.textContaining('could not reach the shop'), findsNothing);
+    expect(find.textContaining('did not confirm'), findsNothing);
   });
 
   testWidgets('a number that is no Indian mobile never reaches the server', (

@@ -28,6 +28,8 @@ class _AccountScreenState extends State<AccountScreen> {
   bool _consent = false;
   bool _marketing = false;
   bool _busy = false;
+  bool _signingOut = false;
+  String _sentTo = '';
   String? _error;
   DateTime? _waitUntil;
   Timer? _timer;
@@ -78,7 +80,10 @@ class _AccountScreenState extends State<AccountScreen> {
       if (!mounted) return;
       // The code of an earlier message no longer works.
       _code.clear();
-      setState(() => _codeSent = true);
+      setState(() {
+        _sentTo = phone;
+        _codeSent = true;
+      });
       _waitFor(wait);
     } on SignInLimitException catch (limit) {
       if (!mounted) return;
@@ -93,7 +98,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   Future<void> _signOut() async {
     setState(() {
-      _busy = true;
+      _signingOut = true;
       _error = null;
     });
     String? problem;
@@ -101,14 +106,14 @@ class _AccountScreenState extends State<AccountScreen> {
       await Api.signOut();
     } on ApiException {
       problem =
-          'You are signed out on this device, but we could not reach the shop to end the session there.';
+          'You are signed out on this device, but the shop did not confirm that the session has ended.';
     }
     if (!mounted) return;
     _stopWaiting();
     _phone.clear();
     _code.clear();
     setState(() {
-      _busy = false;
+      _signingOut = false;
       _codeSent = false;
       _consent = false;
       _marketing = false;
@@ -123,7 +128,7 @@ class _AccountScreenState extends State<AccountScreen> {
     });
     try {
       await Api.verifyOtp(
-        indianMobile(_phone.text) ?? '',
+        _sentTo,
         _code.text.trim(),
         consentFulfilment: _consent,
         consentMarketing: _marketing,
@@ -141,7 +146,9 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final body = Api.isSignedIn ? _signedIn(context) : _signIn(context);
+    final body = Api.isSignedIn || _signingOut
+        ? _signedIn(context)
+        : _signIn(context);
     return widget.embedded
         ? body
         : AdaptivePage(title: 'Your account', child: body);
@@ -165,6 +172,14 @@ class _AccountScreenState extends State<AccountScreen> {
           color: kInk,
         ),
       ),
+      if (Api.signedInPhone case final phone?) ...[
+        const SizedBox(height: 6),
+        Text(
+          phone,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: kInk),
+        ),
+      ],
       const SizedBox(height: 6),
       const Text(
         'Orders, certificates and tracking stay linked to this phone.',
@@ -173,8 +188,8 @@ class _AccountScreenState extends State<AccountScreen> {
       ),
       const SizedBox(height: 22),
       AdaptivePrimaryButton(
-        label: _busy ? 'Signing out…' : 'Sign out',
-        onPressed: _busy ? null : _signOut,
+        label: _signingOut ? 'Signing out…' : 'Sign out',
+        onPressed: _signingOut ? null : _signOut,
         icon: Icons.logout,
       ),
     ],
@@ -227,7 +242,10 @@ class _AccountScreenState extends State<AccountScreen> {
           label: 'Phone number',
           placeholder: '+91 98765 43210',
           keyboardType: TextInputType.phone,
-          onChanged: (_) => _stopWaiting(),
+          onChanged: (_) {
+            _error = null;
+            _stopWaiting();
+          },
         ),
         const SizedBox(height: 14),
         AdaptivePrimaryButton(
@@ -236,8 +254,7 @@ class _AccountScreenState extends State<AccountScreen> {
               : _secondsLeft > 0
               ? 'New code in ${waitLabel(_secondsLeft)}'
               : 'Send code',
-          onPressed:
-              _busy || _secondsLeft > 0 || _phone.text.trim().length < 10
+          onPressed: _busy || _secondsLeft > 0 || _phone.text.trim().length < 10
               ? null
               : _send,
         ),
@@ -266,27 +283,22 @@ class _AccountScreenState extends State<AccountScreen> {
           onPressed: _busy || !_consent ? null : _verify,
         ),
         const SizedBox(height: 6),
-        if (usesCupertino(context))
-          CupertinoButton(
-            onPressed: _secondsLeft == 0 && !_busy ? _send : null,
-            child: Text(
-              _secondsLeft == 0
-                  ? 'Resend code'
-                  : 'Resend in ${waitLabel(_secondsLeft)}',
-            ),
-          )
-        else
-          TextButton(
-            onPressed: _secondsLeft == 0 && !_busy ? _send : null,
-            child: Text(
-              _secondsLeft == 0
-                  ? 'Resend code'
-                  : 'Resend in ${waitLabel(_secondsLeft)}',
-            ),
-          ),
+        _resendButton(context),
       ],
     ],
   );
+
+  Widget _resendButton(BuildContext context) {
+    final onPressed = _busy || _secondsLeft > 0 ? null : _send;
+    final label = Text(
+      _secondsLeft == 0
+          ? 'Resend code'
+          : 'Resend in ${waitLabel(_secondsLeft)}',
+    );
+    return usesCupertino(context)
+        ? CupertinoButton(onPressed: onPressed, child: label)
+        : TextButton(onPressed: onPressed, child: label);
+  }
 }
 
 /// 75 becomes `1:15`.

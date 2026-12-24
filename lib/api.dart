@@ -383,6 +383,9 @@ class SignInLimitException extends ApiException {
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
   static String? authToken;
+
+  /// The phone number that signed in, to show whose session it is.
+  static String? signedInPhone;
   static String? baseUrlOverride;
   static bool get isSignedIn => authToken != null;
 
@@ -396,6 +399,9 @@ class Api {
 
   /// A phone coming back from a UPI app may hold a dead connection.
   static const _patience = Duration(seconds: 30);
+
+  /// For a server that does not say when another code can be asked for.
+  static const _resendWait = Duration(seconds: 30);
 
   static Map<String, String> _headers() => {
     'Content-Type': 'application/json',
@@ -465,17 +471,27 @@ class Api {
           .timeout(_patience),
     );
     if (res.statusCode == 429) {
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
       throw SignInLimitException(
-        data['detail'] as String,
-        retryAfter: Duration(seconds: data['retry_after'] as int),
+        _detail(res, 'Could not send the code. Please try again later.'),
+        retryAfter: _retryAfter(res),
       );
     }
     if (res.statusCode != 201) {
       throw ApiException(_detail(res, 'Could not send the code.'));
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    return Duration(seconds: (data['resend_in'] ?? 30) as int);
+    final wait = data['resend_in'] as int?;
+    return wait == null ? _resendWait : Duration(seconds: wait);
+  }
+
+  /// A proxy in front of the shop can answer 429 too, without our JSON.
+  static Duration _retryAfter(http.Response res) {
+    try {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      return Duration(seconds: data['retry_after'] as int);
+    } catch (_) {
+      return _resendWait;
+    }
   }
 
   /// Forgets the session here in every case, and ends it on the server. Throws
@@ -483,6 +499,7 @@ class Api {
   static Future<void> signOut() async {
     final headers = _headers();
     authToken = null;
+    signedInPhone = null;
     final res = await _reach(
       http
           .post(Uri.parse('$baseUrl/api/auth/sign-out/'), headers: headers)
@@ -521,6 +538,7 @@ class Api {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final token = data['token'] as String;
     authToken = token;
+    signedInPhone = phone;
     return token;
   }
 
