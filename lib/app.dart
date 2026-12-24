@@ -342,7 +342,10 @@ class _HomeContent extends StatelessWidget {
             else if (snap.hasError)
               _StateCard(
                 title: 'Could not reach the catalog',
-                detail: 'Check your connection and try again.',
+                detail: switch (snap.error) {
+                  ApiException(:final message) => message,
+                  _ => 'Check your connection and try again.',
+                },
                 action: 'Retry',
                 onPressed: onRetry,
               )
