@@ -66,7 +66,7 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Future<void> _send() async {
-    final phone = indianMobile(_phone.text);
+    final phone = _codeSent ? _sentTo : indianMobile(_phone.text);
     if (phone == null) {
       setState(() => _error = phoneMessage);
       return;

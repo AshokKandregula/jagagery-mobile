@@ -124,6 +124,7 @@ void main() {
         await tester.enterText(find.byType(EditableText), '9000000002');
         await tester.pump();
         expect(find.text('Send code'), findsOneWidget);
+        expect(find.textContaining('Too many codes'), findsNothing);
       });
     });
 
@@ -172,6 +173,23 @@ void main() {
       await askForCode(tester, '9000000002');
       expect(find.text('123456'), findsNothing);
       expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, false);
+      await pass(tester, 75);
+    });
+  });
+
+  testWidgets('keeps to the number the code went to', (tester) async {
+    await withServer(() async {
+      await open(tester, TargetPlatform.android);
+      await tester.enterText(find.byType(EditableText), '9000000001');
+      await tester.pump();
+      await tester.tap(find.text('Send code'));
+      // The field can still change while the code is being sent.
+      await tester.enterText(find.byType(EditableText), '9000000002');
+      await tester.pumpAndSettle();
+      await pass(tester, 75);
+      await tester.tap(find.text('Resend code'));
+      await tester.pumpAndSettle();
+      expect(jsonDecode(requests.last.body), {'phone': '+919000000001'});
       await pass(tester, 75);
     });
   });
