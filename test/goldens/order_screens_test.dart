@@ -100,6 +100,15 @@ const _replies = {
     'reference': '',
     'refunds': <Object>[],
   },
+  '/api/orders/7/cancellation/': {
+    'can_cancel': false,
+    'reasons': <Object>[],
+    'refund_amount': '0.00',
+    'refund_state': null,
+    'refund_state_display': '',
+    'cancelled_at': null,
+    'cancelled_text': '',
+  },
   '/api/orders/7/tracking/': {
     'order': 'VAJ-24125',
     'status_display': 'Shipped',
@@ -116,6 +125,45 @@ const _replies = {
         },
       ],
     },
+  },
+};
+
+/// An unpaid order: it can be paid, switched to cash or cancelled.
+final Map<String, Object> _unpaid = {
+  '/api/orders/8/': {
+    ..._replies['/api/orders/7/']!,
+    'id': 8,
+    'code': 'VAJ-24126',
+    'status': 'PENDING',
+    'status_display': 'Awaiting payment',
+    'payment_method': 'UPI',
+  },
+  '/api/orders/8/payment/': {
+    ..._replies['/api/orders/7/payment/']!,
+    'payment_state': 'AWAITING_PAYMENT',
+    'payment_state_display': 'Not paid yet',
+    'amount': '389.20',
+    'handling_fee': '0.00',
+    'cash_on_delivery_amount': '414.20',
+  },
+  '/api/orders/8/tracking/': {
+    'order': 'VAJ-24126',
+    'status_display': 'Awaiting payment',
+    'shipment': null,
+  },
+  '/api/orders/8/cancellation/': {
+    ..._replies['/api/orders/7/cancellation/']!,
+    'can_cancel': true,
+    'reasons': [
+      {'code': 'CHANGED_MIND', 'label': 'I changed my mind'},
+      {'code': 'ORDERED_BY_MISTAKE', 'label': 'I ordered by mistake'},
+      {
+        'code': 'WRONG_DETAILS',
+        'label': 'The address or phone number is wrong',
+      },
+      {'code': 'TOO_SLOW', 'label': 'It takes too long'},
+      {'code': 'OTHER', 'label': 'Another reason'},
+    ],
   },
 };
 
@@ -139,11 +187,14 @@ void main() {
     for (final (name, screen) in [
       ('orders', const OrdersScreen()),
       ('order-details', const OrderDetailsScreen(orderId: 7)),
+      ('order-cancel', const OrderDetailsScreen(orderId: 8)),
     ]) {
       testWidgets('${platform.name} $name matches its reference', (
         tester,
       ) async {
-        tester.view.physicalSize = size;
+        tester.view.physicalSize = name == 'order-cancel'
+            ? Size(size.width, 2300)
+            : size;
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
@@ -166,10 +217,18 @@ void main() {
                     ),
             );
             await tester.pumpAndSettle();
+            if (name == 'order-cancel') {
+              await tester.tap(find.text('Cancel order'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('It takes too long'));
+              await tester.pumpAndSettle();
+            }
           },
           () => MockClient(
             (request) async => http.Response(
-              jsonEncode(_replies[request.url.path]),
+              jsonEncode(
+                _replies[request.url.path] ?? _unpaid[request.url.path],
+              ),
               200,
               headers: {'content-type': 'application/json; charset=utf-8'},
             ),

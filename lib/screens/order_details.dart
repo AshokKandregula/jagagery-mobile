@@ -8,16 +8,23 @@ import '../order_facts.dart';
 import '../payments.dart';
 import '../razorpay_window.dart';
 import '../theme.dart';
+import '../widgets/cancel_order.dart';
 import '../widgets/lot_certificate.dart';
 import '../widgets/order_card.dart';
 import '../widgets/order_fact.dart';
 import '../widgets/orders_loading.dart';
 import '../widgets/orders_message.dart';
+import '../widgets/pay_in_cash.dart';
 import '../widgets/pay_now_button.dart';
 import 'account.dart';
 import 'confirmation.dart';
 
-typedef _Facts = ({Order order, OrderPayment payment, Tracking tracking});
+typedef _Facts = ({
+  Order order,
+  OrderPayment payment,
+  Tracking tracking,
+  OrderCancellation cancellation,
+});
 
 /// Everything about one past order.
 class OrderDetailsScreen extends StatefulWidget {
@@ -37,7 +44,7 @@ class OrderDetailsScreen extends StatefulWidget {
 class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   _Facts? _facts;
   String? _error;
-  String? _payError;
+  String? _changeError;
   final _scroll = ScrollController();
 
   @override
@@ -77,22 +84,29 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       Api.fetchOrder(widget.orderId),
       Api.fetchOrderPayment(widget.orderId),
       Api.fetchTracking(widget.orderId),
+      Api.fetchCancellation(widget.orderId),
     );
     try {
-      final (order, payment, tracking) = await reads.wait;
+      final (order, payment, tracking, cancellation) = await reads.wait;
       if (!mounted) return;
       setState(
-        () => _facts = (order: order, payment: payment, tracking: tracking),
+        () => _facts = (
+          order: order,
+          payment: payment,
+          tracking: tracking,
+          cancellation: cancellation,
+        ),
       );
     } on ParallelWaitError<
       Object?,
-      (AsyncError?, AsyncError?, AsyncError?)
+      (AsyncError?, AsyncError?, AsyncError?, AsyncError?)
     > catch (failure) {
-      final (ofOrder, ofPayment, ofTracking) = failure.errors;
+      final (ofOrder, ofPayment, ofTracking, ofCancellation) = failure.errors;
       final reasons = [
         ofOrder,
         ofPayment,
         ofTracking,
+        ofCancellation,
       ].nonNulls.map((failed) => failed.error).toList();
       throw reasons.whereType<SignedOutException>().firstOrNull ??
           reasons.first;
@@ -117,16 +131,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     if (mounted) await _load();
   }
 
-  Future<void> _paymentFailed(String message) async {
-    setState(() => _payError = message);
-    // The pay card may shrink or go: show the top, where the message stands.
+  /// Reads the order again after the customer changed it, or tried to:
+  /// [failure] is why that did not work, or null when it did.
+  Future<void> _changed(String? failure) async {
+    setState(() => _changeError = failure);
+    // The card just used may shrink or go: show the top, where the news stands.
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (failure == null) return _load();
     try {
       await _read();
     } on SignedOutException {
       _forget();
     } catch (_) {
-      // The message about the payment already stands.
+      // The message about what failed already stands.
     }
   }
 
@@ -148,8 +165,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     }
     final facts = _facts;
     if (facts == null) return const OrdersLoading('Loading your order…');
-    final (:order, :payment, :tracking) = facts;
-    final payError = _payError;
+    final (:order, :payment, :tracking, :cancellation) = facts;
+    final changeError = _changeError;
     final isShipped = tracking.courier != null;
     return ListView(
       controller: _scroll,
@@ -184,24 +201,31 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 orderId: order.id,
                 amount: payment.amount,
                 window: widget.window,
-                onStart: () => setState(() => _payError = null),
+                onStart: () => setState(() => _changeError = null),
                 onPaid: _paid,
-                onFailed: _paymentFailed,
+                onFailed: _changed,
               ),
+              if (payment.cashOnDeliveryAmount case final amount?)
+                PayInCash(
+                  orderId: order.id,
+                  amount: amount,
+                  onStart: () => setState(() => _changeError = null),
+                  onDone: _changed,
+                ),
             ],
           ),
-        if (payError != null)
+        if (changeError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Semantics(
               liveRegion: true,
-              child: Text(payError, style: const TextStyle(color: kJaggery)),
+              child: Text(changeError, style: const TextStyle(color: kJaggery)),
             ),
           ),
         OrderCard(
           title: 'Status: ${order.statusDisplay}',
           children: order.isCancelled
-              ? const [Text('This order was cancelled.')]
+              ? _cancelled(cancellation)
               : [
                   for (final step in orderSteps(order.status))
                     _Step(label: step.label, state: step.state),
@@ -270,8 +294,48 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                     ),
                   ],
           ),
+        if (cancellation.canCancel)
+          OrderCard(
+            title: 'Cancel this order',
+            children: [
+              CancelOrder(
+                orderId: order.id,
+                cancellation: cancellation,
+                onStart: () => setState(() => _changeError = null),
+                onDone: _changed,
+              ),
+            ],
+          ),
+        if (const {'PACKED', 'SHIPPED'}.contains(order.status))
+          OrderCard(
+            title: 'Need to cancel?',
+            children: [
+              Text(
+                'This order is ${order.statusDisplay.toLowerCase()}, so it '
+                'cannot be cancelled here. To get help, contact the mill and '
+                'give your order number ${order.code}.',
+                style: const TextStyle(color: kInk),
+              ),
+            ],
+          ),
       ],
     );
+  }
+
+  List<Widget> _cancelled(OrderCancellation cancellation) {
+    const ink = TextStyle(color: kInk);
+    return [
+      const Text('This order was cancelled.', style: ink),
+      if (cancellation.cancelledAt case final at?)
+        Text('${cancellation.cancelledText} on ${formatTime(at)}.', style: ink),
+      Text(
+        cancellation.hasNothingToRefund
+            ? nothingToRefund
+            : 'Refund: ₹${cancellation.refundAmount} · '
+                  '${cancellation.refundStateDisplay}',
+        style: ink,
+      ),
+    ];
   }
 
   List<Widget> _parcel(Tracking tracking) => [

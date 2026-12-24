@@ -266,6 +266,9 @@ class OrderPayment {
   /// True only while the server takes a payment for this order.
   final bool canPayNow;
 
+  /// What it costs in cash, the fee included; null when it cannot be switched.
+  final String? cashOnDeliveryAmount;
+
   OrderPayment.fromJson(Map<String, dynamic> j)
     : stateDisplay = j['payment_state_display'] as String,
       canPayNow = j['payment_state'] == _awaitingPayment,
@@ -273,9 +276,35 @@ class OrderPayment {
       handlingFee = j['handling_fee'] as String,
       paidAt = j['paid_at'] as String?,
       reference = j['reference'] as String,
+      cashOnDeliveryAmount = j['cash_on_delivery_amount'] as String?,
       refunds = (j['refunds'] as List)
           .map((r) => OrderRefund.fromJson(r as Map<String, dynamic>))
           .toList();
+}
+
+/// Whether an order can be cancelled, and what happened if it was.
+class OrderCancellation {
+  final bool canCancel;
+  final List<({String code, String label})> reasons;
+
+  /// Before a cancel what would go back; after it all that goes back.
+  final String refundAmount;
+  final bool hasNothingToRefund;
+  final String refundStateDisplay;
+  final String? cancelledAt;
+  final String cancelledText;
+
+  OrderCancellation.fromJson(Map<String, dynamic> j)
+    : canCancel = j['can_cancel'] as bool,
+      reasons = [
+        for (final reason in j['reasons'] as List)
+          (code: reason['code'] as String, label: reason['label'] as String),
+      ],
+      refundAmount = j['refund_amount'] as String,
+      hasNothingToRefund = j['refund_state'] == 'NOTHING_TO_REFUND',
+      refundStateDisplay = j['refund_state_display'] as String,
+      cancelledAt = j['cancelled_at'] as String?,
+      cancelledText = j['cancelled_text'] as String;
 }
 
 /// What Razorpay's window needs, as the server prepared it. The amount is the
@@ -286,11 +315,15 @@ class RazorpayCheckout {
   final int amountPaise;
   final String currency;
 
+  /// The phone number to fill in; null unless the shop allows sending it.
+  final String? contact;
+
   RazorpayCheckout.fromJson(Map<String, dynamic> j)
     : keyId = j['key_id'] as String,
       razorpayOrderId = j['razorpay_order_id'] as String,
       amountPaise = j['amount_paise'] as int,
-      currency = j['currency'] as String;
+      currency = j['currency'] as String,
+      contact = j['contact'] as String?;
 }
 
 /// `PaymentStatusEnum` of the contract; [unknown] is a status newer than this app.
@@ -562,6 +595,28 @@ class Api {
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 
+  /// Changes something of the signed-in customer.
+  static Future<void> _changeOwn(
+    String path,
+    Map<String, String> body,
+    String fallback,
+  ) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl$path'),
+            headers: _headers(),
+            body: jsonEncode(body),
+          )
+          .timeout(_patience),
+    );
+    if (res.statusCode == 401) {
+      signOut();
+      throw SignedOutException();
+    }
+    if (res.statusCode != 200) throw ApiException(_detail(res, fallback));
+  }
+
   static Future<List<Product>> fetchProducts({String? form}) async {
     final query = form != null && form.isNotEmpty ? '?form=$form' : '';
     final res = await http.get(Uri.parse('$baseUrl/api/products/$query'));
@@ -693,6 +748,31 @@ class Api {
       ),
     );
   }
+
+  /// `GET /api/orders/{id}/cancellation/`: may it be cancelled, or how it was.
+  static Future<OrderCancellation> fetchCancellation(int orderId) async {
+    return OrderCancellation.fromJson(
+      await _readOwn(
+        '/api/orders/$orderId/cancellation/',
+        'Could not load whether this order can be cancelled.',
+      ),
+    );
+  }
+
+  /// `POST /api/orders/{id}/cancellation/`: cancel the whole order. Sending it
+  /// again changes nothing and refunds nothing twice.
+  static Future<void> cancelOrder(int orderId, String reason) => _changeOwn(
+    '/api/orders/$orderId/cancellation/',
+    {'reason': reason},
+    'Could not cancel this order.',
+  );
+
+  /// `POST /api/orders/{id}/cash-on-delivery/`: pay an unpaid order in cash.
+  static Future<void> switchToCash(int orderId) => _changeOwn(
+    '/api/orders/$orderId/cash-on-delivery/',
+    const {},
+    'Could not change how this order is paid.',
+  );
 
   static Future<Tracking> fetchTracking(int orderId) async {
     return Tracking.fromJson(

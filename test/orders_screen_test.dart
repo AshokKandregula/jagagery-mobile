@@ -109,6 +109,32 @@ const _online = {
     },
   ],
 };
+const _tooLate = {
+  'can_cancel': false,
+  'reasons': <Object>[],
+  'refund_amount': '0.00',
+  'refund_state': null,
+  'refund_state_display': '',
+  'cancelled_at': null,
+  'cancelled_text': '',
+};
+final _canCancel = {
+  ..._tooLate,
+  'can_cancel': true,
+  'refund_amount': '389.20',
+  'reasons': [
+    {'code': 'CHANGED_MIND', 'label': 'I changed my mind'},
+    {'code': 'OTHER', 'label': 'Another reason'},
+  ],
+};
+final _wasCancelled = {
+  ..._tooLate,
+  'refund_amount': '389.20',
+  'refund_state': 'ON_ITS_WAY',
+  'refund_state_display': 'On its way',
+  'cancelled_at': '2026-12-24T19:40:00Z',
+  'cancelled_text': 'Cancelled by you',
+};
 const _shipment = {
   'courier': 'Test Courier',
   'awb': 'TC-42',
@@ -141,12 +167,14 @@ class _Server {
   _Server(this.replies);
   final Map<String, List<_Reply>> replies;
   final List<String> calls = [];
+  final List<String> bodies = [];
 
   http.Client get client => MockClient((request) async {
     final query = request.url.hasQuery ? '?${request.url.query}' : '';
     final path = '${request.url.path}$query';
     calls.add('${request.method} $path');
-    final waiting = replies[path];
+    if (request.method == 'POST') bodies.add(request.body);
+    final waiting = replies['${request.method} $path'] ?? replies[path];
     if (waiting == null) return http.Response('{"detail": "No $path"}', 501);
     final (status, body) = waiting.length > 1
         ? waiting.removeAt(0)
@@ -175,6 +203,7 @@ _Server _detailServer({
       {'order': 'VAJ-7', 'status_display': 'Shipped', 'shipment': shipment},
     ),
   ],
+  '/api/orders/7/cancellation/': [(200, _tooLate)],
   '/api/batches/AJ-1/certificate/': [
     (404, {'detail': 'This lot has no cleared certificate.'}),
     (200, _certificate),
@@ -416,6 +445,151 @@ void main() {
         expect(find.text('This order can no longer be paid.'), findsOneWidget);
         expect(find.textContaining('Pay now'), findsNothing);
         await _scrollTo(tester, 'The time to pay has passed');
+      }, () => server.client);
+    });
+
+    testWidgets('$name: cancelling wants a reason and shows the refund', (
+      tester,
+    ) async {
+      final placed = _order(
+        over: {'status': 'PENDING', 'status_display': 'To pack'},
+      );
+      final server = _detailServer(payment: _online, shipment: null);
+      server.replies.addAll({
+        '/api/orders/7/': [
+          (200, placed),
+          (
+            200,
+            {...placed, 'status': 'CANCELLED', 'status_display': 'Cancelled'},
+          ),
+        ],
+        '/api/orders/7/cancellation/': [
+          (200, _canCancel),
+          (200, _wasCancelled),
+        ],
+        'POST /api/orders/7/cancellation/': [(200, _wasCancelled)],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        await _scrollTo(tester, 'Cancel order');
+        await _tap(tester, find.text('Cancel order'));
+        expect(
+          find.text('₹389.20 goes back to the way you paid.'),
+          findsOneWidget,
+        );
+        await _tap(tester, find.text('Yes, cancel the order'));
+        expect(server.bodies, isEmpty, reason: 'no reason was chosen yet');
+        await _tap(tester, find.text('Another reason'));
+        await _tap(tester, find.text('Yes, cancel the order'));
+        expect(server.bodies, ['{"reason":"OTHER"}']);
+        expect(
+          find.text('Cancelled by you on 25 Dec 2026, 1:10 am.'),
+          findsOneWidget,
+        );
+        expect(find.text('Refund: ₹389.20 · On its way'), findsOneWidget);
+        expect(find.text('Cancel this order'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: a refused cancel says why and how to get help', (
+      tester,
+    ) async {
+      final server = _detailServer(payment: _online);
+      server.replies.addAll({
+        '/api/orders/7/': [
+          (200, _order(over: {'status': 'PENDING'})),
+          (200, _order(over: {'status': 'PACKED', 'status_display': 'Packed'})),
+        ],
+        '/api/orders/7/cancellation/': [
+          (200, {..._canCancel, 'refund_amount': '0.00'}),
+          (200, _tooLate),
+        ],
+        'POST /api/orders/7/cancellation/': [
+          (400, {'detail': 'This order is packed.'}),
+        ],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        await _scrollTo(tester, 'Cancel order');
+        await _tap(tester, find.text('Cancel order'));
+        expect(
+          find.text('Nothing was paid online, so there is nothing to refund.'),
+          findsOneWidget,
+        );
+        await _tap(tester, find.text('Keep the order'));
+        await _tap(tester, find.text('Cancel order'));
+        await _tap(tester, find.text('I changed my mind'));
+        await _tap(tester, find.text('Yes, cancel the order'));
+        expect(find.text('This order is packed.'), findsOneWidget);
+        await _scrollTo(tester, 'Need to cancel?');
+        expect(
+          find.textContaining('give your order number VAJ-7'),
+          findsOneWidget,
+        );
+        expect(find.text('Cancel order'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: a cancelled order is never shown as live', (
+      tester,
+    ) async {
+      final server = _detailServer(payment: _online);
+      server.replies.addAll({
+        '/api/orders/7/': [
+          (200, _order(over: {'status': 'PENDING'})),
+          (500, {'detail': 'Server is down.'}),
+        ],
+        '/api/orders/7/cancellation/': [(200, _canCancel)],
+        'POST /api/orders/7/cancellation/': [(200, _wasCancelled)],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        await _scrollTo(tester, 'Cancel order');
+        await _tap(tester, find.text('Cancel order'));
+        await _tap(tester, find.text('Another reason'));
+        await _tap(tester, find.text('Yes, cancel the order'));
+        expect(find.text('Server is down.'), findsOneWidget);
+        expect(find.text('Try again'), findsOneWidget);
+        expect(find.text('Cancel this order'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: an unpaid order becomes cash on delivery', (
+      tester,
+    ) async {
+      final server = _detailServer();
+      server.replies.addAll({
+        '/api/orders/7/payment/': [
+          (
+            200,
+            {
+              ..._online,
+              'payment_state': 'AWAITING_PAYMENT',
+              'payment_state_display': 'Not paid yet',
+              'cash_on_delivery_amount': '414.20',
+            },
+          ),
+          (200, _cash),
+        ],
+        '/api/orders/7/cash-on-delivery/': [
+          (400, {'detail': 'Try again in a minute.'}),
+          (200, _cash),
+        ],
+      });
+      // The first try is refused and the order is read again, still unpaid.
+      server.replies['/api/orders/7/payment/']!.insert(
+        0,
+        server.replies['/api/orders/7/payment/']!.first,
+      );
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        final inCash = find.text('Pay cash on delivery instead · ₹414.20');
+        await _tap(tester, inCash);
+        expect(find.text('Try again in a minute.'), findsOneWidget);
+        await _tap(tester, inCash);
+        expect(find.text('Try again in a minute.'), findsNothing);
+        expect(find.textContaining('Pay now'), findsNothing);
+        await _scrollTo(tester, 'To pay in cash on delivery');
       }, () => server.client);
     });
 

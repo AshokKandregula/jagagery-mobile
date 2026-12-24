@@ -9,12 +9,12 @@ class AdaptiveLink extends StatelessWidget {
   const AdaptiveLink(
     this.text, {
     super.key,
-    required this.semanticLabel,
+    this.semanticLabel,
     required this.onPressed,
   });
 
   final String text;
-  final String semanticLabel;
+  final String? semanticLabel;
   final VoidCallback? onPressed;
 
   @override

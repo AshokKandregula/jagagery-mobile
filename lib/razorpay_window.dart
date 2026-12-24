@@ -67,10 +67,13 @@ class RazorpayWindow implements CheckoutWindow {
           'currency': checkout.currency,
           'name': 'Verified Anakapalli Jaggery',
           'description': 'Order $orderCode',
-          // No phone or email (DPDP, least data): the customer types them.
-          // Razorpay's docs say it opens on this method only when both are
-          // given, so today it may open on its first screen.
-          'prefill': {'method': method.toLowerCase()},
+          // No email, and the phone only when the server hands it over (DPDP,
+          // least data). Razorpay's docs say it opens on this method only when
+          // both are given, else on its first screen.
+          'prefill': {
+            'method': method.toLowerCase(),
+            if (checkout.contact case final contact?) 'contact': contact,
+          },
         }),
         (error, _) => fail(
           error is PlatformException || error is MissingPluginException
