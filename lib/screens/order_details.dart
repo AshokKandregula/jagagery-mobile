@@ -45,6 +45,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   _Facts? _facts;
   String? _error;
   String? _changeError;
+  bool _isChanging = false;
   final _scroll = ScrollController();
 
   @override
@@ -115,7 +116,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   /// The next person to sign in on this phone may be someone else.
   void _forget() {
-    if (mounted) setState(() => _facts = null);
+    if (!mounted) return;
+    setState(() {
+      _facts = null;
+      _changeError = null;
+    });
   }
 
   Future<void> _signIn() async {
@@ -128,18 +133,37 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       context,
       ConfirmationScreen(orderId: widget.orderId, window: widget.window),
     );
-    if (mounted) await _load();
+    if (!mounted) return;
+    setState(() => _isChanging = false);
+    await _load();
   }
 
+  /// One change at a time: paying, switching and cancelling lock each other.
+  void _startChange() => setState(() {
+    _changeError = null;
+    _isChanging = true;
+  });
+
   /// Reads the order again after the customer changed it, or tried to:
-  /// [failure] is why that did not work, or null when it did.
-  Future<void> _changed(String? failure) async {
-    setState(() => _changeError = failure);
+  /// [failure] is why that did not work, or null when it did. It is dropped when
+  /// [isDone] shows that the change was made and only its answer was lost.
+  Future<void> _changed(
+    String? failure, [
+    bool Function(Order order)? isDone,
+  ]) async {
+    setState(() {
+      _changeError = failure;
+      _isChanging = false;
+    });
     // The card just used may shrink or go: show the top, where the news stands.
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (failure == null) return _load();
     try {
       await _read();
+      final order = _facts?.order;
+      if (mounted && order != null && (isDone?.call(order) ?? false)) {
+        setState(() => _changeError = null);
+      }
     } on SignedOutException {
       _forget();
     } catch (_) {
@@ -201,7 +225,8 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 orderId: order.id,
                 amount: payment.amount,
                 window: widget.window,
-                onStart: () => setState(() => _changeError = null),
+                isLocked: _isChanging,
+                onStart: _startChange,
                 onPaid: _paid,
                 onFailed: _changed,
               ),
@@ -209,8 +234,12 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 PayInCash(
                   orderId: order.id,
                   amount: amount,
-                  onStart: () => setState(() => _changeError = null),
-                  onDone: _changed,
+                  isLocked: _isChanging,
+                  onStart: _startChange,
+                  onDone: (failure) => _changed(
+                    failure,
+                    (order) => order.paymentMethod == 'COD',
+                  ),
                 ),
             ],
           ),
@@ -301,8 +330,10 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               CancelOrder(
                 orderId: order.id,
                 cancellation: cancellation,
-                onStart: () => setState(() => _changeError = null),
-                onDone: _changed,
+                isLocked: _isChanging,
+                onStart: _startChange,
+                onDone: (failure) =>
+                    _changed(failure, (order) => order.isCancelled),
               ),
             ],
           ),

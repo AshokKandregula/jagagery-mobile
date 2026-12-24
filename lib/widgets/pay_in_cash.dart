@@ -10,6 +10,7 @@ class PayInCash extends StatefulWidget {
     super.key,
     required this.orderId,
     required this.amount,
+    required this.isLocked,
     required this.onStart,
     required this.onDone,
   });
@@ -18,6 +19,9 @@ class PayInCash extends StatefulWidget {
 
   /// The server's price in cash, its fee included.
   final String amount;
+
+  /// Another change of this order is under way.
+  final bool isLocked;
 
   /// Takes away the message of an earlier try.
   final VoidCallback onStart;
@@ -55,7 +59,7 @@ class _PayInCashState extends State<PayInCash> {
         _busy
             ? 'Changing…'
             : 'Pay cash on delivery instead · ₹${widget.amount}',
-        onPressed: _busy ? null : _change,
+        onPressed: _busy || widget.isLocked ? null : _change,
       ),
       const Text(
         'Includes the cash on delivery fee.',

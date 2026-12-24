@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/cupertino.dart';
@@ -8,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:jagagery_mobile/adaptive.dart';
 import 'package:jagagery_mobile/api.dart';
 import 'package:jagagery_mobile/cart.dart';
+import 'package:jagagery_mobile/payments.dart';
 import 'package:jagagery_mobile/screens/account.dart';
 import 'package:jagagery_mobile/screens/order_details.dart';
 import 'package:jagagery_mobile/screens/orders.dart';
@@ -159,6 +161,19 @@ const _certificate = {
   'moisture_pct': '6.5',
   'lab': 'Test Lab',
 };
+
+/// A payment window that stays open until the test closes it.
+class _OpenWindow implements CheckoutWindow {
+  final _result = Completer<CheckoutResult>();
+  void close() => _result.complete(const CheckoutClosed(''));
+
+  @override
+  Future<CheckoutResult> open(
+    RazorpayCheckout checkout, {
+    required String method,
+    required String orderCode,
+  }) => _result.future;
+}
 
 typedef _Reply = (int, Object);
 
@@ -512,10 +527,7 @@ void main() {
         await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
         await _scrollTo(tester, 'Cancel order');
         await _tap(tester, find.text('Cancel order'));
-        expect(
-          find.text('Nothing was paid online, so there is nothing to refund.'),
-          findsOneWidget,
-        );
+        expect(find.text('There is nothing to refund.'), findsOneWidget);
         await _tap(tester, find.text('Keep the order'));
         await _tap(tester, find.text('Cancel order'));
         await _tap(tester, find.text('I changed my mind'));
@@ -527,6 +539,114 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Cancel order'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: a cancel whose answer was lost shows no failure', (
+      tester,
+    ) async {
+      final server = _detailServer(payment: _online);
+      server.replies.addAll({
+        '/api/orders/7/': [
+          (200, _order(over: {'status': 'PENDING'})),
+          (200, _order(over: {'status': 'CANCELLED'})),
+        ],
+        '/api/orders/7/cancellation/': [
+          (200, _canCancel),
+          (200, _wasCancelled),
+        ],
+        'POST /api/orders/7/cancellation/': [
+          (504, {'detail': 'We could not reach the shop.'}),
+        ],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        await _scrollTo(tester, 'Cancel order');
+        await _tap(tester, find.text('Cancel order'));
+        await _tap(tester, find.text('Another reason'));
+        await _tap(tester, find.text('Yes, cancel the order'));
+        expect(find.text('Refund: ₹389.20 · On its way'), findsOneWidget);
+        expect(find.text('We could not reach the shop.'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: signing in again takes the old message away', (
+      tester,
+    ) async {
+      final server = _detailServer(payment: _online);
+      final refused = (401, {'detail': 'Invalid token.'});
+      server.replies.addAll({
+        '/api/orders/7/': [
+          (200, _order(over: {'status': 'PENDING'})),
+          refused,
+          (200, _order(over: {'status': 'PENDING'})),
+        ],
+        '/api/orders/7/cancellation/': [(200, _canCancel)],
+        'POST /api/orders/7/cancellation/': [refused],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        await _scrollTo(tester, 'Cancel order');
+        await _tap(tester, find.text('Cancel order'));
+        await _tap(tester, find.text('Another reason'));
+        await _tap(tester, find.text('Yes, cancel the order'));
+        await _tap(tester, find.text('Sign in with phone'));
+        Api.authToken = 'test-token';
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('VAJ-7'), findsOneWidget);
+        expect(find.textContaining('Please sign in'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: a payment locks the switch to cash and the cancel', (
+      tester,
+    ) async {
+      final server = _detailServer(
+        payment: {
+          ..._online,
+          'payment_state': 'AWAITING_PAYMENT',
+          'payment_state_display': 'Not paid yet',
+          'cash_on_delivery_amount': '414.20',
+        },
+      );
+      final window = _OpenWindow();
+      server.replies.addAll({
+        '/api/orders/7/cancellation/': [(200, _canCancel)],
+        '/api/payments/': [
+          (
+            200,
+            {
+              'id': 3,
+              'provider': 'RAZORPAY',
+              'status': 'PENDING',
+              'checkout': {
+                'key_id': 'test-key-id',
+                'razorpay_order_id': 'order_1',
+                'amount_paise': 38920,
+                'currency': 'INR',
+              },
+            },
+          ),
+        ],
+      });
+      await http.runWithClient(() async {
+        await _show(
+          tester,
+          platform,
+          OrderDetailsScreen(orderId: 7, window: window),
+        );
+        await _tap(tester, find.textContaining('Pay now'));
+        await _tap(tester, find.textContaining('Pay cash on delivery'));
+        await _scrollTo(tester, 'Cancel order');
+        await _tap(tester, find.text('Cancel order'));
+        expect(find.text('Yes, cancel the order'), findsNothing);
+        expect(
+          server.calls.where((call) => call.contains('cash-on-delivery')),
+          isEmpty,
+        );
+        window.close();
+        await tester.pumpAndSettle();
       }, () => server.client);
     });
 
@@ -558,7 +678,12 @@ void main() {
       tester,
     ) async {
       final server = _detailServer();
+      final online = _order(
+        over: {'status': 'PENDING', 'payment_method': 'UPI'},
+      );
       server.replies.addAll({
+        '/api/orders/7/': [(200, online), (200, online), (200, _order())],
+
         '/api/orders/7/payment/': [
           (
             200,

@@ -11,6 +11,7 @@ class PayNowButton extends StatefulWidget {
     required this.orderId,
     required this.amount,
     required this.window,
+    this.isLocked = false,
     required this.onStart,
     required this.onPaid,
     required this.onFailed,
@@ -19,6 +20,9 @@ class PayNowButton extends StatefulWidget {
   final int orderId;
   final String amount;
   final CheckoutWindow window;
+
+  /// Another change of this order is under way.
+  final bool isLocked;
 
   /// Takes away the message of an earlier try.
   final VoidCallback onStart;
@@ -55,6 +59,6 @@ class _PayNowButtonState extends State<PayNowButton> {
   @override
   Widget build(BuildContext context) => AdaptivePrimaryButton(
     label: _busy ? 'Waiting for the payment…' : 'Pay now · ₹${widget.amount}',
-    onPressed: _busy ? null : _pay,
+    onPressed: _busy || widget.isLocked ? null : _pay,
   );
 }

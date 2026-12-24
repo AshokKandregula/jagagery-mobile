@@ -17,12 +17,16 @@ class CancelOrder extends StatefulWidget {
     super.key,
     required this.orderId,
     required this.cancellation,
+    required this.isLocked,
     required this.onStart,
     required this.onDone,
   });
 
   final int orderId;
   final OrderCancellation cancellation;
+
+  /// Another change of this order is under way.
+  final bool isLocked;
 
   /// Takes away the message of an earlier try.
   final VoidCallback onStart;
@@ -67,7 +71,9 @@ class _CancelOrderState extends State<CancelOrder> {
           ),
           AdaptiveLink(
             'Cancel order',
-            onPressed: () => setState(() => _isOpen = true),
+            onPressed: widget.isLocked
+                ? null
+                : () => setState(() => _isOpen = true),
           ),
         ],
       );
@@ -80,7 +86,7 @@ class _CancelOrderState extends State<CancelOrder> {
         Text(
           isAboveZero(refund)
               ? '₹$refund goes back to the way you paid.'
-              : nothingToRefund,
+              : 'There is nothing to refund.',
           style: ink,
         ),
         const SizedBox(height: 12),
@@ -97,7 +103,9 @@ class _CancelOrderState extends State<CancelOrder> {
         const SizedBox(height: 8),
         AdaptivePrimaryButton(
           label: _busy ? 'Cancelling…' : 'Yes, cancel the order',
-          onPressed: _busy || reason == null ? null : () => _cancel(reason),
+          onPressed: _busy || widget.isLocked || reason == null
+              ? null
+              : () => _cancel(reason),
         ),
         AdaptiveLink(
           'Keep the order',
