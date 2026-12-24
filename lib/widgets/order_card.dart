@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'theme.dart';
+import '../theme.dart';
 
 /// A white card of the order screens; [isUrgent] outlines what needs the customer.
 class OrderCard extends StatelessWidget {

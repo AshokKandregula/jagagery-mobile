@@ -9,6 +9,7 @@ import 'package:jagagery_mobile/adaptive.dart';
 import 'package:jagagery_mobile/api.dart';
 import 'package:jagagery_mobile/screens/order_details.dart';
 import 'package:jagagery_mobile/screens/orders.dart';
+import 'package:jagagery_mobile/theme.dart';
 
 // Reference images of the order screens. Made on Linux:
 //   flutter test --update-goldens test/goldens
@@ -153,10 +154,14 @@ void main() {
               platform == TargetPlatform.iOS
                   ? CupertinoApp(
                       debugShowCheckedModeBanner: false,
+                      theme: const CupertinoThemeData(primaryColor: kJaggery),
                       home: scoped,
                     )
                   : MaterialApp(
                       debugShowCheckedModeBanner: false,
+                      theme: ThemeData(
+                        colorScheme: ColorScheme.fromSeed(seedColor: kJaggery),
+                      ),
                       home: scoped,
                     ),
             );

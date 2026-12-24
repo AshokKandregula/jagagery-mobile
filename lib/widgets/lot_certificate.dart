@@ -1,11 +1,10 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
-import 'adaptive.dart';
-import 'api.dart';
+import '../api.dart';
+import 'adaptive_link.dart';
 import 'order_fact.dart';
-import 'order_facts.dart';
-import 'theme.dart';
+import '../order_facts.dart';
+import '../theme.dart';
 
 /// A lot, and its certificate when the customer asks for it.
 class LotCertificate extends StatefulWidget {
@@ -38,8 +37,11 @@ class _LotCertificateState extends State<LotCertificate> {
         _certificate = certificate;
         _isOpen = true;
       });
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+    } catch (error) {
+      final message = error is ApiException
+          ? error.message
+          : 'The certificate could not be loaded.';
+      if (mounted) setState(() => _error = message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -49,8 +51,7 @@ class _LotCertificateState extends State<LotCertificate> {
   Widget build(BuildContext context) {
     final certificate = _certificate;
     final error = _error;
-    final label = Text(_isOpen ? 'Hide certificate' : 'See certificate');
-    final onPressed = _busy ? null : _toggle;
+    final link = _isOpen ? 'Hide certificate' : 'See certificate';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -62,14 +63,11 @@ class _LotCertificateState extends State<LotCertificate> {
                 style: const TextStyle(color: kInkSoft),
               ),
             ),
-            if (usesCupertino(context))
-              CupertinoButton(
-                padding: EdgeInsets.zero,
-                onPressed: onPressed,
-                child: label,
-              )
-            else
-              TextButton(onPressed: onPressed, child: label),
+            AdaptiveLink(
+              link,
+              semanticLabel: '$link of lot ${widget.lot}',
+              onPressed: _busy ? null : _toggle,
+            ),
           ],
         ),
         if (error != null)

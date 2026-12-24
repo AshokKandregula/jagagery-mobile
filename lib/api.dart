@@ -209,7 +209,6 @@ class OrderHistoryRow {
   final String code;
   final String createdAt;
   final String statusDisplay;
-  final String paymentMethod;
   final String paymentStateDisplay;
   final String amount;
   final List<OrderHistoryProduct> products;
@@ -222,7 +221,6 @@ class OrderHistoryRow {
       code = j['code'] as String,
       createdAt = j['created_at'] as String,
       statusDisplay = j['status_display'] as String,
-      paymentMethod = j['payment_method'] as String,
       paymentStateDisplay = j['payment_state_display'] as String,
       canPayNow = j['payment_state'] == _awaitingPayment,
       amount = j['amount'] as String,
@@ -545,7 +543,9 @@ class Api {
     String fallback,
   ) async {
     final res = await _reach(
-      http.get(Uri.parse('$baseUrl$path'), headers: _headers()),
+      http
+          .get(Uri.parse('$baseUrl$path'), headers: _headers())
+          .timeout(_patience),
     );
     if (res.statusCode == 401) {
       signOut();

@@ -455,6 +455,10 @@ void main() {
         expect(find.text('No orders yet.'), findsNothing);
         await _tap(tester, find.text('Try again'));
         expect(find.text('No orders yet.'), findsOneWidget);
+        expect(
+          find.text('Choose your jaggery in the Shop tab.'),
+          findsOneWidget,
+        );
       }, () => server.client);
     });
 
@@ -471,6 +475,91 @@ void main() {
         expect(find.text('Sign in to see your orders.'), findsOneWidget);
         await _tap(tester, find.text('Sign in with phone'));
         expect(find.text('Password-free sign in'), findsOneWidget);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: another customer never sees the orders before', (
+      tester,
+    ) async {
+      final server = _Server({
+        '/api/order-history/': [
+          _page([_unpaidRow], 8),
+          (500, {'detail': 'Server is down.'}),
+        ],
+        '/api/order-history/?before=8': [
+          (401, {'detail': 'Invalid token.'}),
+        ],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrdersScreen());
+        await _tap(tester, find.text('Show older orders'));
+        expect(find.text('Sign in to see your orders.'), findsOneWidget);
+        await _tap(tester, find.text('Sign in with phone'));
+        Api.authToken = 'another-customer';
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Server is down.'), findsOneWidget);
+        expect(find.text('VAJ-8'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: a payment refused for the sign-in asks for a new one', (
+      tester,
+    ) async {
+      final refused = [
+        (401, {'detail': 'Invalid token.'}),
+      ];
+      final server = _Server({
+        '/api/order-history/': [
+          _page([_unpaidRow]),
+        ],
+        '/api/orders/8/': refused,
+        '/api/order-history/?before=9': refused,
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrdersScreen());
+        await _tap(tester, find.text('Pay now · ₹427.00'));
+        expect(find.text('Sign in to see your orders.'), findsOneWidget);
+        expect(find.text('VAJ-8'), findsNothing);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: the list is current after looking at the details', (
+      tester,
+    ) async {
+      final server = _detailServer();
+      server.replies['/api/order-history/'] = [
+        _page([
+          {..._unpaidRow, 'id': 7, 'code': 'VAJ-7'},
+        ]),
+      ];
+      server.replies['/api/order-history/?before=8'] = [
+        _page([_row(7)]),
+      ];
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrdersScreen());
+        expect(find.text('Not paid yet'), findsOneWidget);
+        await _tap(tester, find.text('See details'));
+        expect(find.text('Order details'), findsOneWidget);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Not paid yet'), findsNothing);
+        expect(find.text('Paid'), findsOneWidget);
+      }, () => server.client);
+    });
+
+    testWidgets('$name: an answer nobody can read is a failed load', (
+      tester,
+    ) async {
+      final server = _Server({
+        '/api/order-history/': [
+          (200, {'results': 'nonsense'}),
+        ],
+      });
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrdersScreen());
+        expect(find.text('Could not load your orders.'), findsOneWidget);
+        expect(find.text('Try again'), findsOneWidget);
       }, () => server.client);
     });
 
@@ -632,6 +721,12 @@ void main() {
         await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
         await _tap(tester, find.text('Pay now · ₹389.20'));
         expect(find.text('Order confirmed'), findsOneWidget);
+
+        server.replies['/api/orders/7/payment/'] = [(200, _online)];
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Order details'), findsOneWidget);
+        expect(find.textContaining('Pay now'), findsNothing);
       }, () => server.client);
     });
   }

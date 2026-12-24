@@ -4,16 +4,18 @@ import 'package:flutter/material.dart';
 
 import '../adaptive.dart';
 import '../api.dart';
-import '../lot_certificate.dart';
-import '../order_card.dart';
-import '../order_fact.dart';
 import '../order_facts.dart';
-import '../orders_message.dart';
-import '../pay_now_button.dart';
 import '../payments.dart';
 import '../razorpay_window.dart';
 import '../theme.dart';
+import '../widgets/lot_certificate.dart';
+import '../widgets/order_card.dart';
+import '../widgets/order_fact.dart';
+import '../widgets/orders_loading.dart';
+import '../widgets/orders_message.dart';
+import '../widgets/pay_now_button.dart';
 import 'account.dart';
+import 'confirmation.dart';
 
 typedef _Facts = ({Order order, OrderPayment payment, Tracking tracking});
 
@@ -57,11 +59,27 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final (order, payment, tracking) = await (
-        Api.fetchOrder(widget.orderId),
-        Api.fetchOrderPayment(widget.orderId),
-        Api.fetchTracking(widget.orderId),
-      ).wait;
+      await _read();
+    } on SignedOutException {
+      _forget();
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = error is ApiException
+            ? error.message
+            : 'Could not load this order.',
+      );
+    }
+  }
+
+  Future<void> _read() async {
+    final reads = (
+      Api.fetchOrder(widget.orderId),
+      Api.fetchOrderPayment(widget.orderId),
+      Api.fetchTracking(widget.orderId),
+    );
+    try {
+      final (order, payment, tracking) = await reads.wait;
       if (!mounted) return;
       setState(
         () => _facts = (order: order, payment: payment, tracking: tracking),
@@ -70,15 +88,20 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       Object?,
       (AsyncError?, AsyncError?, AsyncError?)
     > catch (failure) {
-      final (order, payment, tracking) = failure.errors;
-      final reason = (order ?? payment ?? tracking)?.error;
-      if (!mounted) return;
-      setState(
-        () => _error = reason is ApiException
-            ? reason.message
-            : 'Could not load this order.',
-      );
+      final (ofOrder, ofPayment, ofTracking) = failure.errors;
+      final reasons = [
+        ofOrder,
+        ofPayment,
+        ofTracking,
+      ].nonNulls.map((failed) => failed.error).toList();
+      throw reasons.whereType<SignedOutException>().firstOrNull ??
+          reasons.first;
     }
+  }
+
+  /// The next person to sign in on this phone may be someone else.
+  void _forget() {
+    if (mounted) setState(() => _facts = null);
   }
 
   Future<void> _signIn() async {
@@ -86,32 +109,31 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     if (mounted) setState(_reload);
   }
 
-  Future<void> _paymentEnded(String? message) async {
+  Future<void> _paid() async {
+    await adaptivePush(
+      context,
+      ConfirmationScreen(orderId: widget.orderId, window: widget.window),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _paymentFailed(String message) async {
     setState(() => _payError = message);
-    if (message == null) return _load();
     // The pay card may shrink or go: show the top, where the message stands.
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    final OrderPayment payment;
     try {
-      payment = await Api.fetchOrderPayment(widget.orderId);
-    } on ApiException {
-      return; // The message about the payment already stands.
+      await _read();
+    } on SignedOutException {
+      _forget();
+    } on Exception {
+      // The message about the payment already stands.
     }
-    final facts = _facts;
-    if (!mounted || facts == null) return;
-    setState(
-      () => _facts = (
-        order: facts.order,
-        payment: payment,
-        tracking: facts.tracking,
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) => AdaptivePage(
     title: 'Order details',
-    child: SafeArea(bottom: false, child: _body()),
+    child: SafeArea(child: _body()),
   );
 
   Widget _body() {
@@ -125,7 +147,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       );
     }
     final facts = _facts;
-    if (facts == null) return const Center(child: AdaptiveProgress());
+    if (facts == null) return const OrdersLoading('Loading your order…');
     final (:order, :payment, :tracking) = facts;
     final payError = _payError;
     final isShipped = tracking.courier != null;
@@ -162,7 +184,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 orderId: order.id,
                 amount: payment.amount,
                 window: widget.window,
-                onEnded: _paymentEnded,
+                onStart: () => setState(() => _payError = null),
+                onPaid: _paid,
+                onFailed: _paymentFailed,
               ),
             ],
           ),

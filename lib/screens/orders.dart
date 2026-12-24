@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 
 import '../adaptive.dart';
 import '../api.dart';
-import '../order_card.dart';
 import '../order_facts.dart';
-import '../orders_message.dart';
-import '../pay_now_button.dart';
 import '../payments.dart';
 import '../razorpay_window.dart';
 import '../theme.dart';
+import '../widgets/adaptive_link.dart';
+import '../widgets/order_card.dart';
+import '../widgets/orders_loading.dart';
+import '../widgets/orders_message.dart';
+import '../widgets/pay_now_button.dart';
 import 'account.dart';
+import 'confirmation.dart';
 import 'order_details.dart';
 
 /// The customer's past orders, newest first, a page at a time.
@@ -50,11 +53,23 @@ class _OrdersScreenState extends State<OrdersScreen> {
         _orders = [if (before != null) ...?_orders, ...page.results];
         _nextBefore = page.nextBefore;
       });
-    } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+    } on SignedOutException {
+      _forget();
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _error = error is ApiException
+            ? error.message
+            : 'Could not load your orders.',
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// The next person to sign in on this phone may be someone else.
+  void _forget() {
+    if (mounted) setState(() => _orders = null);
   }
 
   Future<void> _signIn() async {
@@ -63,28 +78,29 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   /// Reads one order again; the page that starts just above it begins with it.
-  Future<void> _refresh(OrderHistoryRow order) async {
-    final OrderHistoryPage page;
+  Future<void> _refresh(int orderId) async {
     try {
-      page = await Api.fetchOrderHistory(before: order.id + 1);
-    } on ApiException {
-      return; // The message about the payment already stands.
-    }
-    if (!mounted) return;
-    setState(() {
-      for (final fresh in page.results.where((row) => row.id == order.id)) {
+      final page = await Api.fetchOrderHistory(before: orderId + 1);
+      if (!mounted) return;
+      final fresh = page.results.where((row) => row.id == orderId).firstOrNull;
+      if (fresh == null) return;
+      setState(() {
         _orders = [
           for (final shown in _orders ?? const <OrderHistoryRow>[])
-            shown.id == fresh.id ? fresh : shown,
+            shown.id == orderId ? fresh : shown,
         ];
-      }
-    });
+      });
+    } on SignedOutException {
+      _forget();
+    } on Exception {
+      // What is shown, and the message about a payment, already stand.
+    }
   }
 
   @override
   Widget build(BuildContext context) => AdaptivePage(
     title: 'Your orders',
-    child: SafeArea(bottom: false, child: _body()),
+    child: SafeArea(child: _body()),
   );
 
   Widget _body() {
@@ -93,7 +109,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final error = _error;
     if (orders == null) {
       return error == null
-          ? const Center(child: AdaptiveProgress())
+          ? const OrdersLoading('Loading your orders…')
           : OrdersMessage(
               text: error,
               actionLabel: 'Try again',
@@ -103,9 +119,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
     if (orders.isEmpty) {
       return OrdersMessage(
         text: 'No orders yet.',
-        actionLabel: 'Shop this harvest',
-        onAction: () =>
-            Navigator.of(context).popUntil((route) => route.isFirst),
+        detail: 'Choose your jaggery in the Shop tab.',
+        actionLabel: 'Close',
+        onAction: () => Navigator.of(context).pop(),
       );
     }
     final nextBefore = _nextBefore;
@@ -117,7 +133,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
             key: ValueKey(order.id),
             order: order,
             window: widget.window,
-            onRefresh: () => _refresh(order),
+            onRefresh: () => _refresh(order.id),
           ),
         if (error != null)
           Padding(
@@ -156,7 +172,13 @@ class _OrderRow extends StatefulWidget {
 class _OrderRowState extends State<_OrderRow> {
   String? _payError;
 
-  Future<void> _paymentEnded(String? message) async {
+  /// Opens a page about this order; what happened there may have changed it.
+  Future<void> _open(Widget page) async {
+    await adaptivePush(context, page);
+    if (mounted) await widget.onRefresh();
+  }
+
+  Future<void> _paymentFailed(String message) async {
     setState(() => _payError = message);
     await widget.onRefresh();
   }
@@ -166,59 +188,33 @@ class _OrderRowState extends State<_OrderRow> {
     final order = widget.order;
     final payError = _payError;
     const soft = TextStyle(color: kInkSoft);
+    const plain = TextStyle(color: kInk);
     return OrderCard(
+      title: order.code,
       isUrgent: order.canPayNow,
       children: [
-        Semantics(
-          button: true,
-          label: 'Details of order ${order.code}',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => adaptivePush(
-              context,
+        Text(formatTime(order.createdAt), style: soft),
+        const SizedBox(height: 8),
+        for (final product in order.products)
+          Text(productLine(product), style: plain),
+        const SizedBox(height: 8),
+        Text(
+          '₹${order.amount}',
+          style: const TextStyle(
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            color: kInk,
+          ),
+        ),
+        Text(order.statusDisplay, style: plain),
+        Text(order.paymentStateDisplay, style: soft),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AdaptiveLink(
+            'See details',
+            semanticLabel: 'See details of order ${order.code}',
+            onPressed: () => _open(
               OrderDetailsScreen(orderId: order.id, window: widget.window),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        order.code,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: kInk,
-                        ),
-                      ),
-                      Text(formatTime(order.createdAt), style: soft),
-                      const SizedBox(height: 8),
-                      for (final product in order.products)
-                        Text(
-                          productLine(product),
-                          style: const TextStyle(color: kInk),
-                        ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '₹${order.amount}',
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: kInk,
-                        ),
-                      ),
-                      Text(
-                        order.statusDisplay,
-                        style: const TextStyle(color: kInk),
-                      ),
-                      Text(order.paymentStateDisplay, style: soft),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: kInkSoft),
-              ],
             ),
           ),
         ),
@@ -235,7 +231,11 @@ class _OrderRowState extends State<_OrderRow> {
             orderId: order.id,
             amount: order.amount,
             window: widget.window,
-            onEnded: _paymentEnded,
+            onStart: () => setState(() => _payError = null),
+            onPaid: () => _open(
+              ConfirmationScreen(orderId: order.id, window: widget.window),
+            ),
+            onFailed: _paymentFailed,
           ),
         ],
       ],

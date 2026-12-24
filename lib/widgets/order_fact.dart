@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import 'theme.dart';
+import '../theme.dart';
 
 /// One fact of an order: what it is on the left, its value on the right.
 class OrderFact extends StatelessWidget {
