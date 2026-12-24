@@ -10,6 +10,9 @@ class Variant {
   final int packSizeGrams;
   final String price;
   final String mrp;
+
+  /// Null for a pack without a weight, or from an older backend.
+  final String? unitPricePerKg;
   final String formDisplay;
   final bool isActive;
   final bool isAvailable;
@@ -22,6 +25,7 @@ class Variant {
       packSizeGrams = j['pack_size_grams'] as int,
       price = j['price'] as String,
       mrp = (j['mrp'] ?? '') as String,
+      unitPricePerKg = j['unit_price_per_kg'] as String?,
       formDisplay = (j['form_display'] ?? '') as String,
       isActive = (j['is_active'] ?? true) == true,
       isAvailable = (j['is_available'] ?? false) == true,
@@ -33,6 +37,7 @@ class Variant {
 
 class CurrentLot {
   final String code;
+  final String bestBefore;
   final String pressedKg;
   final String remainingKg;
   final String sulphur;
@@ -40,6 +45,7 @@ class CurrentLot {
 
   CurrentLot.fromJson(Map<String, dynamic> j)
     : code = (j['code'] ?? '') as String,
+      bestBefore = (j['best_before'] ?? '') as String,
       pressedKg = (j['pressed_kg'] ?? '0') as String,
       remainingKg = (j['remaining_kg'] ?? '0') as String,
       sulphur = (j['sulphur'] ?? '') as String,
@@ -59,6 +65,12 @@ class Product {
   /// GST percentage as the API's decimal string (e.g. `"5.00"`). An older
   /// backend does not send it; that reads as `'0'`.
   final String gstRate;
+
+  /// Empty when nobody has recorded it.
+  final String countryOfOrigin;
+
+  /// Set only while the certificate is valid.
+  final OrganicCertificate? organicCertificate;
   final List<String> useCases;
   final Map<String, dynamic> nutrition;
   final CurrentLot? currentLot;
@@ -73,6 +85,12 @@ class Product {
       reviewCount = (j['review_count'] ?? 0) as int,
       isAvailable = (j['is_available'] ?? false) == true,
       gstRate = (j['gst_rate'] ?? '0') as String,
+      countryOfOrigin = (j['country_of_origin'] ?? '') as String,
+      organicCertificate = j['organic_certificate'] == null
+          ? null
+          : OrganicCertificate.fromJson(
+              j['organic_certificate'] as Map<String, dynamic>,
+            ),
       useCases = ((j['use_cases'] ?? []) as List).cast<String>(),
       nutrition = ((j['nutrition'] ?? {}) as Map).cast<String, dynamic>(),
       currentLot = j['current_lot'] == null
@@ -92,6 +110,35 @@ class Product {
     }
     return variants.isEmpty ? null : variants.first;
   }
+}
+
+/// The proof behind the word organic (`OrganicCertificate` of the contract).
+class OrganicCertificate {
+  final String number;
+  final String certifier;
+  final String validUntilOn;
+
+  OrganicCertificate.fromJson(Map<String, dynamic> j)
+    : number = j['number'] as String,
+      certifier = j['certifier'] as String,
+      validUntilOn = j['valid_until_on'] as String;
+}
+
+/// The shop's own facts (`Seller` of the contract). An empty text is a fact the
+/// shop has not given yet.
+class Seller {
+  final String packerName;
+  final String packerAddress;
+  final String customerCarePhone;
+  final String customerCareEmail;
+  final String fssaiLicence;
+
+  Seller.fromJson(Map<String, dynamic> j)
+    : packerName = (j['packer_name'] ?? '') as String,
+      packerAddress = (j['packer_address'] ?? '') as String,
+      customerCarePhone = (j['customer_care_phone'] ?? '') as String,
+      customerCareEmail = (j['customer_care_email'] ?? '') as String,
+      fssaiLicence = (j['fssai_licence'] ?? '') as String;
 }
 
 /// One line on a placed order (price snapshotted server-side).
@@ -435,6 +482,21 @@ class Api {
       throw ApiException('Product not found (${res.statusCode}).');
     }
     return Product.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// `GET /api/seller/`: the shop's own facts. Public.
+  static Future<Seller> fetchSeller() async {
+    const words = 'We could not load the packer’s details.';
+    final http.Response res;
+    try {
+      res = await _reach(
+        http.get(Uri.parse('$baseUrl/api/seller/')).timeout(_patience),
+      );
+    } on ConnectionException {
+      throw ConnectionException(words);
+    }
+    if (res.statusCode != 200) throw ApiException(words);
+    return Seller.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   /// Advertised discount codes. Public: no auth header is sent.

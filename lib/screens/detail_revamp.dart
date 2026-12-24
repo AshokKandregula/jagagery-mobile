@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../adaptive.dart';
 import '../api.dart';
 import '../cart.dart';
+import '../label_facts.dart';
 import '../theme.dart';
 import 'bag.dart';
 
@@ -26,11 +27,13 @@ class ProductDetailScreen extends StatefulWidget {
     required this.productId,
     this.initialProduct,
     this.productLoader,
+    this.sellerLoader,
   });
 
   final int productId;
   final Product? initialProduct;
   final Future<Product> Function(int id)? productLoader;
+  final Future<Seller> Function()? sellerLoader;
 
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
@@ -256,6 +259,14 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 const SizedBox(height: 22),
                 _ProofCard(variant: variant),
+                if (variant != null) ...[
+                  const SizedBox(height: 14),
+                  LabelFactsCard(
+                    product: product,
+                    variant: variant,
+                    sellerLoader: widget.sellerLoader,
+                  ),
+                ],
                 if (!canBuy) ...[
                   const SizedBox(height: 14),
                   Container(
