@@ -1018,6 +1018,23 @@ void main() {
       }, () => server.client);
     });
 
+    testWidgets('$name: the certificate leaves out what its report lacks', (
+      tester,
+    ) async {
+      final server = _detailServer();
+      server.replies['/api/batches/AJ-1/certificate/'] = [
+        (200, {..._certificate, 'farms': '', 'moisture_pct': '', 'lab': ''}),
+      ];
+      await http.runWithClient(() async {
+        await _show(tester, platform, const OrderDetailsScreen(orderId: 7));
+        await _tap(tester, find.text('See certificate'));
+        expect(find.text('Test Mill'), findsOneWidget);
+        for (final label in ['Farms', 'Moisture', '%', 'Lab']) {
+          expect(find.text(label), findsNothing);
+        }
+      }, () => server.client);
+    });
+
     testWidgets('$name: a cancelled order has no steps and no payment', (
       tester,
     ) async {
