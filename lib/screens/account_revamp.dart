@@ -182,7 +182,7 @@ class _AccountScreenState extends State<AccountScreen> {
       ],
       const SizedBox(height: 6),
       const Text(
-        'Orders, certificates and tracking stay linked to this phone.',
+        'Orders and tracking stay linked to this phone.',
         textAlign: TextAlign.center,
         style: TextStyle(color: kInkSoft),
       ),

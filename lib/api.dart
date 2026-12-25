@@ -38,6 +38,9 @@ class CurrentLot {
   final String sulphur;
   final String moisturePct;
 
+  /// The API sends a sulphur result only for a lot that has a lab report.
+  bool get hasLabReport => sulphur.isNotEmpty;
+
   CurrentLot.fromJson(Map<String, dynamic> j)
     : code = (j['code'] ?? '') as String,
       pressedKg = (j['pressed_kg'] ?? '0') as String,
@@ -286,7 +289,7 @@ class Certificate {
       mill = (j['mill'] ?? '') as String,
       farms = (j['farms'] ?? '') as String,
       sulphur = (j['sulphur'] ?? '') as String,
-      moisturePct = (j['moisture_pct'] ?? '') as String,
+      moisturePct = (j['moisture_pct'] ?? '').toString(),
       lab = (j['lab'] ?? '') as String,
       reportDate = (j['report_date'] ?? '') as String,
       fssaiLicence = (j['fssai_licence'] ?? '') as String,
