@@ -220,7 +220,7 @@ void main() {
           await tester.pump();
           await tester.tap(find.text('Continue to Review'));
           await tester.pump();
-          await tester.tap(find.text('Pay ₹427'));
+          await tester.tap(find.text('Pay ₹452'));
           await tester.pumpAndSettle();
           expect(
             (server.orderBody! as Map<String, dynamic>)['payment_method'],
@@ -250,7 +250,30 @@ void main() {
           answer.complete();
           await tester.pumpAndSettle();
           expect(find.text(onlineNotAvailable), findsOneWidget);
-          expect(find.text('Pay ₹427'), findsNothing);
+          expect(find.textContaining('Pay ₹'), findsNothing);
+        }, () => server.client);
+      },
+    );
+
+    testWidgets(
+      '${platform.name}: a placed online order gets no cash fee when online payment goes away',
+      (tester) async {
+        _useSize(tester, platform);
+        final answer = Completer<void>();
+        final server = _Server()..optionsWait = answer.future;
+        await http.runWithClient(() async {
+          await _goToPayment(tester, platform, FakeCheckoutWindow.closed());
+          await tester.tap(find.text('Continue to Review'));
+          await tester.pump();
+          await tester.tap(find.text('Pay ₹427'));
+          await tester.pumpAndSettle();
+          server.isOnlineAvailable = false;
+          answer.complete();
+          await tester.pumpAndSettle();
+          expect(find.text('Retry payment for VAJ-7'), findsOneWidget);
+          expect(find.text('Order total'), findsOneWidget);
+          expect(find.text('₹427'), findsOneWidget);
+          expect(find.text('Cash handling fee'), findsNothing);
         }, () => server.client);
       },
     );
@@ -292,7 +315,8 @@ void main() {
           await tester.pump();
           await tester.tap(find.text('Continue to Review'));
           await tester.pump();
-          await tester.tap(find.text('Pay ₹427'));
+          expect(find.text('Cash handling fee'), findsOneWidget);
+          await tester.tap(find.text('Pay ₹452'));
           await tester.pumpAndSettle();
           expect(
             (server.orderBody! as Map<String, dynamic>)['payment_method'],

@@ -38,6 +38,9 @@ class CurrentLot {
   final String sulphur;
   final String moisturePct;
 
+  /// The API sends a sulphur result only for a lot that has a lab report.
+  bool get hasLabReport => sulphur.isNotEmpty;
+
   CurrentLot.fromJson(Map<String, dynamic> j)
     : code = (j['code'] ?? '') as String,
       pressedKg = (j['pressed_kg'] ?? '0') as String,
@@ -108,6 +111,11 @@ class OrderItem {
   final int packSizeGrams;
   final String? lotCode;
 
+  /// The form's code, such as `BLOCK`.
+  final String form;
+  final String taxRate;
+  final String taxAmount;
+
   OrderItem.fromJson(Map<String, dynamic> j)
     : id = j['id'] as int,
       variantId = j['variant'] as int?,
@@ -117,7 +125,10 @@ class OrderItem {
       unitPrice = j['unit_price'] as String,
       lineTotal = j['line_total'] as String,
       packSizeGrams = (j['pack_size_grams'] ?? 0) as int,
-      lotCode = j['lot_code'] as String?;
+      lotCode = j['lot_code'] as String?,
+      form = (j['form'] ?? '') as String,
+      taxRate = (j['tax_rate'] ?? '0.00') as String,
+      taxAmount = (j['tax_amount'] ?? '0.00') as String;
 }
 
 /// A placed order (the checkout response and the confirmation screen's data).
@@ -140,6 +151,14 @@ class Order {
   /// `UPI`, `CARD`, `NETBANKING` or `COD`; empty from an older backend.
   final String paymentMethod;
 
+  final String couponCode;
+  final String createdAt;
+  final String shipName;
+  final String shipPhone;
+
+  /// Street, city, state and pincode in one line.
+  final String shipAddress;
+
   /// True while an online order is unpaid (the server's `payment_due_at`).
   final bool isAwaitingPayment;
 
@@ -160,9 +179,135 @@ class Order {
       reservedKg = (j['reserved_kg'] ?? '0.00') as String,
       paymentMethod = (j['payment_method'] ?? '') as String,
       isAwaitingPayment = j['payment_due_at'] != null,
+      couponCode = (j['coupon_code'] ?? '') as String,
+      createdAt = (j['created_at'] ?? '') as String,
+      shipName = (j['ship_name'] ?? '') as String,
+      shipPhone = (j['ship_phone'] ?? '') as String,
+      shipAddress =
+          '${j['ship_line'] ?? ''}, ${j['ship_city'] ?? ''}, '
+          '${j['ship_state'] ?? ''} ${j['ship_pincode'] ?? ''}',
       items = ((j['items'] ?? []) as List)
           .map((i) => OrderItem.fromJson(i as Map<String, dynamic>))
           .toList();
+}
+
+/// One product and pack size of a past order.
+class OrderHistoryProduct {
+  final String name;
+  final String formDisplay;
+  final int packSizeGrams;
+  final int quantity;
+
+  OrderHistoryProduct.fromJson(Map<String, dynamic> j)
+    : name = j['name'] as String,
+      formDisplay = j['form_display'] as String,
+      packSizeGrams = j['pack_size_grams'] as int,
+      quantity = j['quantity'] as int;
+}
+
+/// One past order in the list. [amount] is what the customer pays, the cash on
+/// delivery fee included.
+class OrderHistoryRow {
+  final int id;
+  final String code;
+  final String createdAt;
+  final String statusDisplay;
+  final String paymentStateDisplay;
+  final String amount;
+  final List<OrderHistoryProduct> products;
+
+  /// True only while the server takes a payment for this order.
+  final bool canPayNow;
+
+  OrderHistoryRow.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as int,
+      code = j['code'] as String,
+      createdAt = j['created_at'] as String,
+      statusDisplay = j['status_display'] as String,
+      paymentStateDisplay = j['payment_state_display'] as String,
+      canPayNow = j['payment_state'] == _awaitingPayment,
+      amount = j['amount'] as String,
+      products = (j['products'] as List)
+          .map((p) => OrderHistoryProduct.fromJson(p as Map<String, dynamic>))
+          .toList();
+}
+
+/// `PaymentStateEnum` of the contract: the one state in which Pay now is offered.
+const _awaitingPayment = 'AWAITING_PAYMENT';
+
+/// A page of past orders; [nextBefore] asks for the older ones.
+class OrderHistoryPage {
+  final List<OrderHistoryRow> results;
+  final int? nextBefore;
+
+  OrderHistoryPage.fromJson(Map<String, dynamic> j)
+    : results = (j['results'] as List)
+          .map((row) => OrderHistoryRow.fromJson(row as Map<String, dynamic>))
+          .toList(),
+      nextBefore = j['next_before'] as int?;
+}
+
+/// Money going back to the customer.
+class OrderRefund {
+  final String amount;
+  final String statusDisplay;
+
+  OrderRefund.fromJson(Map<String, dynamic> j)
+    : amount = j['amount'] as String,
+      statusDisplay = j['status_display'] as String;
+}
+
+/// How one order is paid. [amount] is the order total plus [handlingFee].
+class OrderPayment {
+  final String stateDisplay;
+  final String amount;
+  final String handlingFee;
+  final String? paidAt;
+  final String reference;
+  final List<OrderRefund> refunds;
+
+  /// True only while the server takes a payment for this order.
+  final bool canPayNow;
+
+  /// What it costs in cash, the fee included; null when it cannot be switched.
+  final String? cashOnDeliveryAmount;
+
+  OrderPayment.fromJson(Map<String, dynamic> j)
+    : stateDisplay = j['payment_state_display'] as String,
+      canPayNow = j['payment_state'] == _awaitingPayment,
+      amount = j['amount'] as String,
+      handlingFee = j['handling_fee'] as String,
+      paidAt = j['paid_at'] as String?,
+      reference = j['reference'] as String,
+      cashOnDeliveryAmount = j['cash_on_delivery_amount'] as String?,
+      refunds = (j['refunds'] as List)
+          .map((r) => OrderRefund.fromJson(r as Map<String, dynamic>))
+          .toList();
+}
+
+/// Whether an order can be cancelled, and what happened if it was.
+class OrderCancellation {
+  final bool canCancel;
+  final List<({String code, String label})> reasons;
+
+  /// Before a cancel what would go back; after it all that goes back.
+  final String refundAmount;
+  final bool hasNothingToRefund;
+  final String refundStateDisplay;
+  final String? cancelledAt;
+  final String cancelledText;
+
+  OrderCancellation.fromJson(Map<String, dynamic> j)
+    : canCancel = j['can_cancel'] as bool,
+      reasons = [
+        for (final reason in j['reasons'] as List)
+          (code: reason['code'] as String, label: reason['label'] as String),
+      ],
+      refundAmount = j['refund_amount'] as String,
+      hasNothingToRefund = j['refund_state'] == 'NOTHING_TO_REFUND',
+      refundStateDisplay = j['refund_state_display'] as String,
+      cancelledAt = j['cancelled_at'] as String?,
+      cancelledText = j['cancelled_text'] as String;
 }
 
 /// What Razorpay's window needs, as the server prepared it. The amount is the
@@ -173,11 +318,15 @@ class RazorpayCheckout {
   final int amountPaise;
   final String currency;
 
+  /// The phone number to fill in; null unless the shop allows sending it.
+  final String? contact;
+
   RazorpayCheckout.fromJson(Map<String, dynamic> j)
     : keyId = j['key_id'] as String,
       razorpayOrderId = j['razorpay_order_id'] as String,
       amountPaise = j['amount_paise'] as int,
-      currency = j['currency'] as String;
+      currency = j['currency'] as String,
+      contact = j['contact'] as String?;
 }
 
 /// `PaymentStatusEnum` of the contract; [unknown] is a status newer than this app.
@@ -243,6 +392,7 @@ class Tracking {
   final String statusDisplay;
   final String? courier;
   final String? awb;
+  final String? shipmentStatus;
   final String? expectedDelivery;
   final String? deliveryPartnerName;
   final String? deliveryPartnerPhone;
@@ -254,6 +404,7 @@ class Tracking {
       statusDisplay = (j['status_display'] ?? '') as String,
       courier = j['shipment']?['courier'] as String?,
       awb = j['shipment']?['awb'] as String?,
+      shipmentStatus = j['shipment']?['status_display'] as String?,
       expectedDelivery = j['shipment']?['expected_delivery'] as String?,
       deliveryPartnerName = j['shipment']?['delivery_partner_name'] as String?,
       deliveryPartnerPhone =
@@ -286,7 +437,7 @@ class Certificate {
       mill = (j['mill'] ?? '') as String,
       farms = (j['farms'] ?? '') as String,
       sulphur = (j['sulphur'] ?? '') as String,
-      moisturePct = (j['moisture_pct'] ?? '') as String,
+      moisturePct = (j['moisture_pct'] ?? '').toString(),
       lab = (j['lab'] ?? '') as String,
       reportDate = (j['report_date'] ?? '') as String,
       fssaiLicence = (j['fssai_licence'] ?? '') as String,
@@ -368,18 +519,42 @@ class ConnectionException extends ApiException {
   ]);
 }
 
+/// The customer is signed out, or their sign-in is no longer valid.
+class SignedOutException extends ApiException {
+  SignedOutException() : super('Please sign in to see your orders.');
+}
+
 /// The server will never take a payment for this order: it has to be placed
 /// again.
 class OrderNotPayableException extends ApiException {
   OrderNotPayableException(super.message);
 }
 
+/// No code was sent: a limit was reached.
+class SignInLimitException extends ApiException {
+  SignInLimitException(super.message, {required this.retryAfter});
+  final Duration retryAfter;
+}
+
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
   static String? authToken;
+
+  /// The phone number that signed in, to show whose session it is.
+  static String? signedInPhone;
   static String? baseUrlOverride;
   static bool get isSignedIn => authToken != null;
-  static void signOut() => authToken = null;
+
+  /// Changes with every sign-out, so a screen can tell that what it holds was
+  /// loaded for someone who has left.
+  static int signOutCount = 0;
+
+  /// Forgets the session on this phone only.
+  static void forgetSession() {
+    authToken = null;
+    signedInPhone = null;
+    signOutCount++;
+  }
 
   /// Base URL differs per platform: the Android emulator reaches the host machine
   /// at 10.0.2.2; the iOS simulator can use localhost directly.
@@ -391,6 +566,9 @@ class Api {
 
   /// A phone coming back from a UPI app may hold a dead connection.
   static const _patience = Duration(seconds: 30);
+
+  /// For a server that does not say when another code can be asked for.
+  static const _resendWait = Duration(seconds: 30);
 
   static Map<String, String> _headers() => {
     'Content-Type': 'application/json',
@@ -415,6 +593,46 @@ class Api {
     } catch (_) {
       return fallback;
     }
+  }
+
+  /// Reads something of the signed-in customer; a rejected sign-in is forgotten.
+  static Future<Map<String, dynamic>> _readOwn(
+    String path,
+    String fallback,
+  ) async {
+    final res = await _reach(
+      http
+          .get(Uri.parse('$baseUrl$path'), headers: _headers())
+          .timeout(_patience),
+    );
+    if (res.statusCode == 401) {
+      forgetSession();
+      throw SignedOutException();
+    }
+    if (res.statusCode != 200) throw ApiException(_detail(res, fallback));
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// Changes something of the signed-in customer.
+  static Future<void> _changeOwn(
+    String path,
+    Map<String, String> body,
+    String fallback,
+  ) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl$path'),
+            headers: _headers(),
+            body: jsonEncode(body),
+          )
+          .timeout(_patience),
+    );
+    if (res.statusCode == 401) {
+      forgetSession();
+      throw SignedOutException();
+    }
+    if (res.statusCode != 200) throw ApiException(_detail(res, fallback));
   }
 
   static Future<List<Product>> fetchProducts({String? form}) async {
@@ -448,14 +666,54 @@ class Api {
   }
 
   // --- Customer auth (phone OTP) --------------------------------------------
-  static Future<void> requestOtp(String phone) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/request/'),
-      headers: _headers(),
-      body: jsonEncode({'phone': phone}),
+  /// Sends a code; returns the wait before another one can be asked for.
+  static Future<Duration> requestOtp(String phone) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/request/'),
+            headers: _headers(),
+            body: jsonEncode({'phone': phone}),
+          )
+          .timeout(_patience),
     );
-    if (res.statusCode != 201 && res.statusCode != 200) {
+    if (res.statusCode == 429) {
+      throw SignInLimitException(
+        _detail(res, 'Could not send the code. Please try again later.'),
+        retryAfter: _retryAfter(res),
+      );
+    }
+    if (res.statusCode != 201) {
       throw ApiException(_detail(res, 'Could not send the code.'));
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final wait = data['resend_in'] as int?;
+    return wait == null ? _resendWait : Duration(seconds: wait);
+  }
+
+  /// A proxy in front of the shop can answer 429 too, without our JSON.
+  static Duration _retryAfter(http.Response res) {
+    try {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      return Duration(seconds: data['retry_after'] as int);
+    } catch (_) {
+      return _resendWait;
+    }
+  }
+
+  /// Forgets the session here in every case, and ends it on the server. Throws
+  /// when the server did not confirm that.
+  static Future<void> signOut() async {
+    final headers = _headers();
+    forgetSession();
+    final res = await _reach(
+      http
+          .post(Uri.parse('$baseUrl/api/auth/sign-out/'), headers: headers)
+          .timeout(_patience),
+    );
+    // 401: the session had already ended.
+    if (res.statusCode != 204 && res.statusCode != 401) {
+      throw ApiException(_detail(res, 'Could not sign out.'));
     }
   }
 
@@ -466,15 +724,19 @@ class Api {
     required bool consentFulfilment,
     required bool consentMarketing,
   }) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/verify/'),
-      headers: _headers(),
-      body: jsonEncode({
-        'phone': phone,
-        'code': code,
-        'consent_fulfilment': consentFulfilment,
-        'consent_marketing': consentMarketing,
-      }),
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/verify/'),
+            headers: _headers(),
+            body: jsonEncode({
+              'phone': phone,
+              'code': code,
+              'consent_fulfilment': consentFulfilment,
+              'consent_marketing': consentMarketing,
+            }),
+          )
+          .timeout(_patience),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'That code did not work.'));
@@ -482,6 +744,7 @@ class Api {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final token = data['token'] as String;
     authToken = token;
+    signedInPhone = phone;
     return token;
   }
 
@@ -522,30 +785,73 @@ class Api {
   }
 
   static Future<Order> fetchOrder(int id) async {
-    final res = await _reach(
-      http.get(Uri.parse('$baseUrl/api/orders/$id/'), headers: _headers()),
+    return Order.fromJson(
+      await _readOwn('/api/orders/$id/', 'Could not load the order.'),
     );
-    if (res.statusCode != 200) {
-      throw ApiException(_detail(res, 'Could not load the order.'));
-    }
-    return Order.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  static Future<Tracking> fetchTracking(int orderId) async {
-    final res = await http.get(
-      Uri.parse('$baseUrl/api/orders/$orderId/tracking/'),
-      headers: _headers(),
+  /// `GET /api/order-history/`: your own orders, newest first. [before]
+  /// continues from the last page's `nextBefore`.
+  static Future<OrderHistoryPage> fetchOrderHistory({int? before}) async {
+    final query = before == null ? '' : '?before=$before';
+    return OrderHistoryPage.fromJson(
+      await _readOwn(
+        '/api/order-history/$query',
+        'Could not load your orders.',
+      ),
     );
-    if (res.statusCode != 200) {
-      throw ApiException(_detail(res, 'Could not load tracking.'));
-    }
-    return Tracking.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// `GET /api/orders/{id}/payment/`: its fee, its state and its refunds.
+  static Future<OrderPayment> fetchOrderPayment(int orderId) async {
+    return OrderPayment.fromJson(
+      await _readOwn(
+        '/api/orders/$orderId/payment/',
+        'Could not load how this order is paid.',
+      ),
+    );
+  }
+
+  /// `GET /api/orders/{id}/cancellation/`: may it be cancelled, or how it was.
+  static Future<OrderCancellation> fetchCancellation(int orderId) async {
+    return OrderCancellation.fromJson(
+      await _readOwn(
+        '/api/orders/$orderId/cancellation/',
+        'Could not load whether this order can be cancelled.',
+      ),
+    );
+  }
+
+  /// `POST /api/orders/{id}/cancellation/`: cancel the whole order. Sending it
+  /// again changes nothing and refunds nothing twice.
+  static Future<void> cancelOrder(int orderId, String reason) => _changeOwn(
+    '/api/orders/$orderId/cancellation/',
+    {'reason': reason},
+    'Could not cancel this order.',
+  );
+
+  /// `POST /api/orders/{id}/cash-on-delivery/`: pay an unpaid order in cash.
+  static Future<void> switchToCash(int orderId) => _changeOwn(
+    '/api/orders/$orderId/cash-on-delivery/',
+    const {},
+    'Could not change how this order is paid.',
+  );
+
+  static Future<Tracking> fetchTracking(int orderId) async {
+    return Tracking.fromJson(
+      await _readOwn(
+        '/api/orders/$orderId/tracking/',
+        'Could not load tracking.',
+      ),
+    );
   }
 
   static Future<Certificate> fetchCertificate(String lot) async {
-    final res = await http.get(
-      Uri.parse(
-        '$baseUrl/api/batches/${Uri.encodeComponent(lot)}/certificate/',
+    final res = await _reach(
+      http.get(
+        Uri.parse(
+          '$baseUrl/api/batches/${Uri.encodeComponent(lot)}/certificate/',
+        ),
       ),
     );
     if (res.statusCode != 200) {
