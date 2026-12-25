@@ -629,7 +629,7 @@ class Api {
           .timeout(_patience),
     );
     if (res.statusCode == 401) {
-      signOut();
+      forgetSession();
       throw SignedOutException();
     }
     if (res.statusCode != 200) throw ApiException(_detail(res, fallback));
