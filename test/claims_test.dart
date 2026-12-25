@@ -231,7 +231,7 @@ void main() {
 
     testWidgets('$name account promises no certificate', (tester) async {
       Api.authToken = 'test-token';
-      addTearDown(Api.signOut);
+      addTearDown(() => Api.authToken = null);
       await _show(tester, platform, _host(platform, const AccountScreen()));
 
       expect(find.text('You are signed in'), findsOneWidget);
