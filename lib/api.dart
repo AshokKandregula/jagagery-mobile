@@ -38,6 +38,9 @@ class CurrentLot {
   final String sulphur;
   final String moisturePct;
 
+  /// The API sends a sulphur result only for a lot that has a lab report.
+  bool get hasLabReport => sulphur.isNotEmpty;
+
   CurrentLot.fromJson(Map<String, dynamic> j)
     : code = (j['code'] ?? '') as String,
       pressedKg = (j['pressed_kg'] ?? '0') as String,
@@ -401,7 +404,7 @@ class Certificate {
       mill = (j['mill'] ?? '') as String,
       farms = (j['farms'] ?? '') as String,
       sulphur = (j['sulphur'] ?? '') as String,
-      moisturePct = (j['moisture_pct'] ?? '') as String,
+      moisturePct = (j['moisture_pct'] ?? '').toString(),
       lab = (j['lab'] ?? '') as String,
       reportDate = (j['report_date'] ?? '') as String,
       fssaiLicence = (j['fssai_licence'] ?? '') as String,
@@ -494,17 +497,29 @@ class OrderNotPayableException extends ApiException {
   OrderNotPayableException(super.message);
 }
 
+/// No code was sent: a limit was reached.
+class SignInLimitException extends ApiException {
+  SignInLimitException(super.message, {required this.retryAfter});
+  final Duration retryAfter;
+}
+
 class Api {
   /// The customer's auth token once signed in (phone-OTP). Held for the session.
   static String? authToken;
+
+  /// The phone number that signed in, to show whose session it is.
+  static String? signedInPhone;
   static String? baseUrlOverride;
   static bool get isSignedIn => authToken != null;
 
   /// Changes with every sign-out, so a screen can tell that what it holds was
   /// loaded for someone who has left.
   static int signOutCount = 0;
-  static void signOut() {
+
+  /// Forgets the session on this phone only.
+  static void forgetSession() {
     authToken = null;
+    signedInPhone = null;
     signOutCount++;
   }
 
@@ -518,6 +533,9 @@ class Api {
 
   /// A phone coming back from a UPI app may hold a dead connection.
   static const _patience = Duration(seconds: 30);
+
+  /// For a server that does not say when another code can be asked for.
+  static const _resendWait = Duration(seconds: 30);
 
   static Map<String, String> _headers() => {
     'Content-Type': 'application/json',
@@ -555,7 +573,7 @@ class Api {
           .timeout(_patience),
     );
     if (res.statusCode == 401) {
-      signOut();
+      forgetSession();
       throw SignedOutException();
     }
     if (res.statusCode != 200) throw ApiException(_detail(res, fallback));
@@ -593,14 +611,54 @@ class Api {
   }
 
   // --- Customer auth (phone OTP) --------------------------------------------
-  static Future<void> requestOtp(String phone) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/request/'),
-      headers: _headers(),
-      body: jsonEncode({'phone': phone}),
+  /// Sends a code; returns the wait before another one can be asked for.
+  static Future<Duration> requestOtp(String phone) async {
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/request/'),
+            headers: _headers(),
+            body: jsonEncode({'phone': phone}),
+          )
+          .timeout(_patience),
     );
-    if (res.statusCode != 201 && res.statusCode != 200) {
+    if (res.statusCode == 429) {
+      throw SignInLimitException(
+        _detail(res, 'Could not send the code. Please try again later.'),
+        retryAfter: _retryAfter(res),
+      );
+    }
+    if (res.statusCode != 201) {
       throw ApiException(_detail(res, 'Could not send the code.'));
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final wait = data['resend_in'] as int?;
+    return wait == null ? _resendWait : Duration(seconds: wait);
+  }
+
+  /// A proxy in front of the shop can answer 429 too, without our JSON.
+  static Duration _retryAfter(http.Response res) {
+    try {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      return Duration(seconds: data['retry_after'] as int);
+    } catch (_) {
+      return _resendWait;
+    }
+  }
+
+  /// Forgets the session here in every case, and ends it on the server. Throws
+  /// when the server did not confirm that.
+  static Future<void> signOut() async {
+    final headers = _headers();
+    forgetSession();
+    final res = await _reach(
+      http
+          .post(Uri.parse('$baseUrl/api/auth/sign-out/'), headers: headers)
+          .timeout(_patience),
+    );
+    // 401: the session had already ended.
+    if (res.statusCode != 204 && res.statusCode != 401) {
+      throw ApiException(_detail(res, 'Could not sign out.'));
     }
   }
 
@@ -611,15 +669,19 @@ class Api {
     required bool consentFulfilment,
     required bool consentMarketing,
   }) async {
-    final res = await http.post(
-      Uri.parse('$baseUrl/api/auth/otp/verify/'),
-      headers: _headers(),
-      body: jsonEncode({
-        'phone': phone,
-        'code': code,
-        'consent_fulfilment': consentFulfilment,
-        'consent_marketing': consentMarketing,
-      }),
+    final res = await _reach(
+      http
+          .post(
+            Uri.parse('$baseUrl/api/auth/otp/verify/'),
+            headers: _headers(),
+            body: jsonEncode({
+              'phone': phone,
+              'code': code,
+              'consent_fulfilment': consentFulfilment,
+              'consent_marketing': consentMarketing,
+            }),
+          )
+          .timeout(_patience),
     );
     if (res.statusCode != 200) {
       throw ApiException(_detail(res, 'That code did not work.'));
@@ -627,6 +689,7 @@ class Api {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final token = data['token'] as String;
     authToken = token;
+    signedInPhone = phone;
     return token;
   }
 
