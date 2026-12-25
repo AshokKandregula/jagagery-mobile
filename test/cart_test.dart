@@ -77,6 +77,13 @@ void main() {
       expect(shippingFor(1200), 0);
     });
 
+    test('only cash on delivery has a handling fee', () {
+      expect(codFeeFor('COD'), 25);
+      for (final method in ['UPI', 'CARD', 'NETBANKING', '']) {
+        expect(codFeeFor(method), 0, reason: method);
+      }
+    });
+
     test('grandTotal adds shipping', () {
       expect(grandTotal([_item(price: '300')]), 349);
       expect(grandTotal([_item(price: '800')]), 800);

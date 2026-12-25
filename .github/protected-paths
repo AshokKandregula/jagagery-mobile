@@ -7,6 +7,8 @@ lib/screens/checkout.dart
 lib/screens/checkout_revamp.dart
 lib/screens/confirmation*.dart
 lib/cart.dart
+lib/payments.dart
+lib/razorpay_window.dart
 android/*
 ios/*
 .github/*

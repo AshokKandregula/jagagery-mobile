@@ -43,6 +43,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   };
 
   String get _payment => _onlineAvailable ? _chosenPayment : 'COD';
+  double get _estimatedTotal => grandTotal(cart.items) + codFeeFor(_payment);
 
   @override
   void initState() {
@@ -209,7 +210,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         : _busy
         ? 'Processing…'
         : _pendingOrder == null
-        ? 'Pay ₹${formatRupees(grandTotal(cart.items))}'
+        ? 'Pay ₹${formatRupees(_estimatedTotal)}'
         : 'Retry payment for ${_pendingOrder!.code}';
     final error = _error;
     final canContinue = _stage != 0 || _addressComplete;
@@ -478,10 +479,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           'GST (estimated)',
           '₹${formatRupees(estimatedTax(cart.items))}',
         ),
+        ..._codFeeRow(_payment),
         const Divider(),
         _totalRow(
           'Estimated total',
-          '₹${formatRupees(grandTotal(cart.items))}',
+          '₹${formatRupees(_estimatedTotal)}',
           bold: true,
         ),
       ],
@@ -493,8 +495,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     ],
   );
 
+  List<Widget> _codFeeRow(String paymentMethod) {
+    final fee = codFeeFor(paymentMethod);
+    if (fee == 0) return const [];
+    return [_totalRow('Cash handling fee', '₹${formatRupees(fee)}')];
+  }
+
   /// The summary of an order that already exists, from the server's amounts
-  /// only (display; nothing here is sent back).
+  /// (display; nothing here is sent back). The order's total leaves out the
+  /// cash fee: the server adds it to the payment.
   List<Widget> _orderSummaryRows(Order order) {
     double amount(String value) => double.tryParse(value) ?? 0;
     final discount = amount(order.discount);
@@ -507,10 +516,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         shipping == 0 ? 'Free' : '₹${formatRupees(shipping)}',
       ),
       _totalRow('GST', '₹${formatRupees(amount(order.tax))}'),
+      ..._codFeeRow(order.paymentMethod),
       const Divider(),
       _totalRow(
         'Order total',
-        '₹${formatRupees(amount(order.total))}',
+        '₹${formatRupees(amount(order.total) + codFeeFor(order.paymentMethod))}',
         bold: true,
       ),
     ];
