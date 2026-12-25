@@ -33,7 +33,8 @@ what was assumed.
 
 1. **Never touch checkout or payment code** unless the task explicitly says so:
    `lib/screens/checkout.dart`, `lib/screens/checkout_revamp.dart`,
-   `lib/screens/confirmation*.dart`, and the totals maths in `lib/cart.dart`.
+   `lib/screens/confirmation*.dart`, `lib/payments.dart`, `lib/razorpay_window.dart`,
+   and the totals maths in `lib/cart.dart`.
 2. **No secrets in the repo.** No keys, tokens, keystores or real credentials
    in source, tests or platform folders. Anything compiled into the app is
    extractable — treat it as public.
@@ -91,6 +92,7 @@ lib/
   adaptive.dart · theme.dart  platform-adaptive widgets + theme
   api.dart                    API client + models (mirrors the contract)
   cart.dart                   `CartModel` (ChangeNotifier) + cart maths  ← protected
+  payments.dart · razorpay_window.dart  paying an order through Razorpay ← protected
   screens/                    one file per screen: detail, bag, checkout,
                               confirmation, tracking, account (+ `*_revamp.dart`)
   screens/checkout*.dart · confirmation*.dart                            ← protected
