@@ -68,6 +68,28 @@ void main() {
     },
   );
 
+  test(
+    'the phone number is filled in only when the server hands it over',
+    () async {
+      answer(() => success('order_1', 'pay_1'));
+      await const RazorpayWindow().open(
+        RazorpayCheckout.fromJson({
+          'key_id': 'test-key-id',
+          'razorpay_order_id': 'order_1',
+          'amount_paise': 42700,
+          'currency': 'INR',
+          'contact': '+919000000001',
+        }),
+        method: 'UPI',
+        orderCode: 'VAJ-7',
+      );
+      expect(options?['prefill'], {
+        'method': 'upi',
+        'contact': '+919000000001',
+      });
+    },
+  );
+
   test('a cancelled window is closed without a reason', () async {
     answer(
       () => {

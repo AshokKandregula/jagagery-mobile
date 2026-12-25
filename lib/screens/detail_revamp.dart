@@ -4,21 +4,9 @@ import 'package:flutter/material.dart';
 import '../adaptive.dart';
 import '../api.dart';
 import '../cart.dart';
+import '../label_facts.dart';
 import '../theme.dart';
 import 'bag.dart';
-
-/// The line under the "Your pack" price: listed prices exclude GST, so say what
-/// is added at checkout. [gstRate] is the API's decimal string ("5.00"); the
-/// rate is printed without trailing zeros.
-String gstCaption(String gstRate) {
-  final rate = gstRateValue(gstRate);
-  if (rate == 0) return 'No GST';
-  final text = rate
-      .toStringAsFixed(2)
-      .replaceFirst(RegExp(r'0+$'), '')
-      .replaceFirst(RegExp(r'\.$'), '');
-  return '+ $text% GST at checkout';
-}
 
 class ProductDetailScreen extends StatefulWidget {
   const ProductDetailScreen({
@@ -26,11 +14,13 @@ class ProductDetailScreen extends StatefulWidget {
     required this.productId,
     this.initialProduct,
     this.productLoader,
+    this.sellerLoader,
   });
 
   final int productId;
   final Product? initialProduct;
   final Future<Product> Function(int id)? productLoader;
+  final Future<Seller> Function()? sellerLoader;
 
   @override
   State<ProductDetailScreen> createState() => _ProductDetailScreenState();
@@ -192,14 +182,6 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   product.subtitle,
                   style: const TextStyle(color: kInkSoft, fontSize: 15),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  '★ ${product.rating} · ${product.reviewCount} verified reviews',
-                  style: const TextStyle(
-                    color: kAmber,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
                 const SizedBox(height: 16),
                 Text(
                   product.description,
@@ -216,46 +198,53 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 ),
                 const SizedBox(height: 10),
                 _variantPicker(context, product),
-                const SizedBox(height: 20),
-                const Text(
-                  'Good for',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: kInk,
+                if (product.useCases.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Good for',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: kInk,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children:
-                      (product.useCases.isEmpty
-                              ? ['Chai', 'Cooking', 'Daily use']
-                              : product.useCases)
-                          .map(
-                            (use) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 7,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFE4B2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                use,
-                                style: const TextStyle(
-                                  color: kJaggery,
-                                  fontSize: 12,
-                                ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: product.useCases
+                        .map(
+                          (use) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFE4B2),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              use,
+                              style: const TextStyle(
+                                color: kJaggery,
+                                fontSize: 12,
                               ),
                             ),
-                          )
-                          .toList(),
-                ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
                 const SizedBox(height: 22),
                 _ProofCard(variant: variant),
+                if (variant != null) ...[
+                  const SizedBox(height: 14),
+                  LabelFactsCard(
+                    product: product,
+                    variant: variant,
+                    sellerLoader: widget.sellerLoader,
+                  ),
+                ],
                 if (!canBuy) ...[
                   const SizedBox(height: 14),
                   Container(
@@ -436,7 +425,12 @@ class _ProofCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.science_outlined, color: kJaggery),
+              Icon(
+                lot?.hasLabReport ?? false
+                    ? Icons.science_outlined
+                    : Icons.inventory_2_outlined,
+                color: kJaggery,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

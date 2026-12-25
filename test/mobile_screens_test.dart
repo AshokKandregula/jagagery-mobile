@@ -3,9 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jagagery_mobile/adaptive.dart';
 import 'package:jagagery_mobile/api.dart';
+import 'package:jagagery_mobile/label_facts.dart';
 import 'package:jagagery_mobile/main.dart';
 import 'package:jagagery_mobile/screens/detail.dart';
 import 'package:jagagery_mobile/screens/tracking.dart';
+
+final noSeller = Seller.fromJson(const {});
 
 final product = Product.fromJson({
   'id': 9,
@@ -254,7 +257,11 @@ void main() {
       await tester.pumpWidget(
         host(
           platform,
-          ProductDetailScreen(productId: product.id, initialProduct: product),
+          ProductDetailScreen(
+            productId: product.id,
+            initialProduct: product,
+            sellerLoader: () async => noSeller,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -302,7 +309,11 @@ void main() {
         await tester.pumpWidget(
           host(
             platform,
-            ProductDetailScreen(productId: taxed.id, initialProduct: taxed),
+            ProductDetailScreen(
+              productId: taxed.id,
+              initialProduct: taxed,
+              sellerLoader: () async => noSeller,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -330,7 +341,11 @@ void main() {
         await tester.pumpWidget(
           host(
             platform,
-            ProductDetailScreen(productId: untaxed.id, initialProduct: untaxed),
+            ProductDetailScreen(
+              productId: untaxed.id,
+              initialProduct: untaxed,
+              sellerLoader: () async => noSeller,
+            ),
           ),
         );
         await tester.pumpAndSettle();

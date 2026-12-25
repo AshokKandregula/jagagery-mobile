@@ -45,6 +45,9 @@ class CartItem {
 const double kFreeShipThreshold = 799;
 const double kShippingFlat = 49;
 
+// Mirrors the backend's payments.models: the server adds it to a cash order.
+const double kCodHandlingFee = 25;
+
 double subtotal(List<CartItem> items) =>
     items.fold(0, (sum, i) => sum + double.parse(i.price) * i.quantity);
 
@@ -52,6 +55,9 @@ int itemCount(List<CartItem> items) => items.fold(0, (n, i) => n + i.quantity);
 
 double shippingFor(double sub) =>
     (sub >= kFreeShipThreshold || sub == 0) ? 0 : kShippingFlat;
+
+double codFeeFor(String paymentMethod) =>
+    paymentMethod == 'COD' ? kCodHandlingFee : 0;
 
 /// A GST rate string as a percentage with 2 decimals. Anything that cannot be a
 /// rate (missing, unreadable, NaN, infinite, negative) counts as 0, so a bad
