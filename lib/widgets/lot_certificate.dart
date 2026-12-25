@@ -76,13 +76,22 @@ class _LotCertificateState extends State<LotCertificate> {
             child: Text(error, style: const TextStyle(color: kJaggery)),
           ),
         if (certificate != null && _isOpen) ...[
-          OrderFact('Pressed', formatDay(certificate.pressedOn)),
-          OrderFact('Best before', formatDay(certificate.bestBefore)),
-          OrderFact('Mill', certificate.mill),
-          OrderFact('Farms', certificate.farms),
-          OrderFact('Sulphur', certificate.sulphur),
-          OrderFact('Moisture', '${certificate.moisturePct}%'),
-          OrderFact('Lab', certificate.lab),
+          // What the lot's report and origin record do not have is left out.
+          for (final (label, value) in [
+            ('Pressed', formatDay(certificate.pressedOn)),
+            ('Best before', formatDay(certificate.bestBefore)),
+            ('Mill', certificate.mill),
+            ('Farms', certificate.farms),
+            ('Sulphur', certificate.sulphur),
+            (
+              'Moisture',
+              certificate.moisturePct.isEmpty
+                  ? ''
+                  : '${certificate.moisturePct}%',
+            ),
+            ('Lab', certificate.lab),
+          ])
+            if (value.isNotEmpty) OrderFact(label, value),
         ],
       ],
     );
